@@ -17,7 +17,7 @@ use mercbave_core::{resolve_input, Decision, PrivacyEngine, ResourceKind, Search
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::json;
 use servo::{
-    Code, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus, Location,
+    Code, CreateNewWebViewRequest, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus, Location,
     Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey,
     NavigationRequest, OffscreenRenderingContext, RenderingContext, Servo, ServoBuilder, WebResourceLoad,
     WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
@@ -42,6 +42,8 @@ fn data_url(html: &str) -> Url {
     Url::parse(&format!("data:text/html;charset=utf-8,{}", utf8_percent_encode(html, NON_ALPHANUMERIC))).unwrap()
 }
 
+const DEFAULT_FILTERS: &str = include_str!("../filters/default.txt");
+
 fn main() -> Result<(), Box<dyn Error>> {
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
@@ -52,14 +54,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some(input) => Some(resolve_input(&input, &SearchEngine::DUCKDUCKGO).ok_or("empty address")?.url().clone()),
         None => None,
     };
-    let privacy = match args.next() {
-        Some(path) => {
-            let engine = PrivacyEngine::from_rules(std::fs::read_to_string(&path)?.lines());
-            eprintln!("mercbave: loaded filter list {path}");
-            engine
-        }
-        None => PrivacyEngine::empty(),
-    };
+    let mut privacy = PrivacyEngine::from_rules(DEFAULT_FILTERS.lines());
+    if let Some(path) = args.next() {
+        let text = std::fs::read_to_string(&path)?;
+        privacy = PrivacyEngine::from_rules(DEFAULT_FILTERS.lines().chain(text.lines()));
+        eprintln!("mercbave: loaded filter list {path}");
+    }
 
     let event_loop = EventLoop::with_user_event().build()?;
     let mut app = App::Initial { waker: Waker(event_loop.create_proxy()), start, privacy: Some(privacy) };
@@ -74,6 +74,7 @@ struct Tab {
     title: String,
     loading: bool,
     blocked: u64,
+    blocked_urls: std::collections::HashSet<String>,
     can_back: bool,
     can_forward: bool,
 }
@@ -178,6 +179,10 @@ impl AppState {
         let blank = url.is_none();
         let url = url.unwrap_or_else(|| data_url(NEWTAB_HTML));
         let webview = self.new_webview(url.clone());
+        self.adopt_tab(webview, url, blank);
+    }
+
+    fn adopt_tab(&self, webview: WebView, url: Url, blank: bool) {
         if let Some(prev) = self.active_webview() {
             prev.hide();
         }
@@ -192,6 +197,7 @@ impl AppState {
             title: String::new(),
             loading: true,
             blocked: 0,
+            blocked_urls: Default::default(),
             can_back: false,
             can_forward: false,
         });
@@ -361,6 +367,25 @@ impl WebViewDelegate for AppState {
         self.window.request_redraw();
     }
 
+    fn request_create_new(&self, _parent: WebView, request: CreateNewWebViewRequest) {
+        // target=_blank and window.open() become ordinary tabs.
+        let me = self.me.borrow().upgrade().expect("app state alive");
+        let webview = request
+            .builder(self.content_ctx.clone())
+            .hidpi_scale_factor(Scale::new(self.scale()))
+            .delegate(me)
+            .build();
+        let url = webview.url().unwrap_or_else(|| Url::parse("about:blank").unwrap());
+        self.adopt_tab(webview, url, false);
+    }
+
+    fn notify_closed(&self, wv: WebView) {
+        let id = self.tabs.borrow().iter().find(|t| t.webview.id() == wv.id()).map(|t| t.id);
+        if let Some(id) = id {
+            self.close_tab(id);
+        }
+    }
+
     fn notify_url_changed(&self, wv: WebView, url: Url) {
         if self.with_tab(&wv, |t| t.url = url.to_string()).is_some() {
             self.push_state();
@@ -430,7 +455,7 @@ impl WebViewDelegate for AppState {
         let req = load.request();
         if req.is_for_main_frame {
             // A new page starts a fresh shield count; the page itself is never blocked.
-            if self.with_tab(&wv, |t| t.blocked = 0).is_some() {
+            if self.with_tab(&wv, |t| { t.blocked = 0; t.blocked_urls.clear(); }).is_some() {
                 self.push_state();
             }
             return;
@@ -440,8 +465,8 @@ impl WebViewDelegate for AppState {
         let kind = kind_of(&format!("{:?}", req.destination));
         let decision = self.privacy.borrow_mut().check(&url, &source, kind);
         if decision == Decision::Block {
-            load.intercept(WebResourceResponse::new(url)).cancel();
-            self.with_tab(&wv, |t| t.blocked += 1);
+            load.intercept(WebResourceResponse::new(url.clone())).cancel();
+            self.with_tab(&wv, |t| { if t.blocked_urls.insert(url.to_string()) { t.blocked += 1; } });
             self.push_state();
         }
     }
