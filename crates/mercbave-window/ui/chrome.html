@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>MercBave</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --strip: #0d0e10;
+    --surface: #1a1b1e;
+    --surface-hover: #232428;
+    --field: #111214;
+    --line: #2a2b30;
+    --text: #ebe9e4;
+    --muted: #85847f;
+    --faint: #5b5a56;
+    --accent: #bfe83c;
+    --accent-ink: #11140a;
+    --danger: #ff7a66;
+    --radius: 9px;
+    --ease: cubic-bezier(.2, .7, .2, 1);
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --strip: #dedcd5;
+      --surface: #f6f5f1;
+      --surface-hover: #e9e7e0;
+      --field: #eceae3;
+      --line: #d3d1c9;
+      --text: #1c1c1a;
+      --muted: #6d6c66;
+      --faint: #a09f98;
+      --accent: #4f7400;
+      --accent-ink: #f6f9e8;
+      --danger: #c2412d;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 88px; overflow: hidden; background: var(--strip); }
+  body {
+    font: 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    color: var(--text);
+    user-select: none; -webkit-user-select: none;
+    cursor: default;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: default; }
+  .ico { display: block; }
+  .ico img { width: 100%; height: 100%; display: block; }
+  svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- tab row ---------- */
+  .tabs {
+    height: 38px; display: flex; align-items: flex-end;
+    padding: 0 8px; gap: 2px;
+  }
+  .tab {
+    position: relative; flex: 0 1 220px; min-width: 52px; height: 32px;
+    display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px;
+    border-radius: 9px 9px 0 0; color: var(--muted);
+    transition: background .14s var(--ease), color .14s var(--ease);
+  }
+  .tab:hover { background: color-mix(in srgb, var(--surface) 55%, transparent); color: var(--text); }
+  .tab.active { background: var(--surface); color: var(--text); }
+  .tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .mark {
+    flex: none; width: 16px; height: 16px; border-radius: 5px;
+    display: grid; place-items: center; font-size: 10px; font-weight: 700; letter-spacing: 0;
+    color: var(--mark-ink, #fff); background: var(--mark, var(--faint));
+  }
+  .tab.loading .mark { background: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; font-size: 0; animation: spin .7s linear infinite; }
+  .tab .close { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; opacity: 0; color: var(--muted); }
+  .tab:hover .close, .tab.active .close { opacity: 1; }
+  .tab .close:hover { background: var(--line); color: var(--text); }
+  .tab .close .ico { width: 10px; height: 10px; }
+  .tab .close svg { stroke-width: 1.9; }
+  .new-tab { flex: none; width: 28px; height: 28px; margin: 0 0 2px 4px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
+  .new-tab:hover { background: var(--surface); color: var(--text); }
+  .new-tab .ico { width: 14px; height: 14px; }
+
+  /* ---------- toolbar ---------- */
+  .bar {
+    position: relative; height: 50px; background: var(--surface);
+    display: flex; align-items: center; gap: 4px; padding: 0 10px 0 8px;
+  }
+  .btn { flex: none; width: 32px; height: 32px; border-radius: var(--radius); display: grid; place-items: center; color: var(--muted); transition: background .12s, color .12s; }
+  .btn .ico { width: 17px; height: 17px; }
+  .btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+  .btn:active:not(:disabled) { background: var(--line); }
+  .btn:disabled { color: var(--faint); opacity: .55; }
+
+  .address {
+    flex: 1; min-width: 0; height: 34px; margin: 0 6px; position: relative;
+    display: flex; align-items: center; gap: 9px; padding: 0 12px;
+    background: var(--field); border: 1px solid var(--line); border-radius: 11px;
+    transition: border-color .14s, box-shadow .14s;
+  }
+  .address:hover { border-color: color-mix(in srgb, var(--line) 60%, var(--muted)); }
+  .address.focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+  .address .state { flex: none; width: 14px; height: 14px; color: var(--muted); }
+  .address.secure .state { color: var(--accent); }
+  .address.insecure .state { color: var(--danger); }
+  .address input {
+    flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: 0;
+    font: inherit; font-size: 13.5px; color: var(--text); user-select: text; -webkit-user-select: text; cursor: text;
+  }
+  .address input::placeholder { color: var(--faint); }
+  .address .shown { position: absolute; left: 35px; right: 12px; top: 0; bottom: 0; display: flex; align-items: center; font-size: 13.5px; white-space: nowrap; overflow: hidden; pointer-events: none; }
+  .address.focus .shown, .address.empty .shown { display: none; }
+  .address:not(.focus):not(.empty) input { color: transparent; }
+  .shown b { font-weight: 600; }
+  .shown span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+  .shield {
+    flex: none; height: 32px; padding: 0 10px 0 8px; margin-left: 2px; border-radius: var(--radius);
+    display: flex; align-items: center; gap: 7px; color: var(--muted);
+    font-variant-numeric: tabular-nums; font-weight: 600;
+    transition: background .12s, color .12s;
+  }
+  .shield .ico { width: 17px; height: 17px; }
+  .shield:hover { background: var(--surface-hover); color: var(--text); }
+  .shield.on { color: var(--accent); }
+  .shield .n { min-width: 8px; text-align: right; }
+  .shield.bump .n { animation: bump .32s var(--ease); }
+
+  .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; opacity: 0; transition: opacity .2s; }
+  .progress.on { opacity: 1; }
+  .progress i { position: absolute; top: 0; bottom: 0; width: 34%; background: var(--accent); animation: slide 1.05s ease-in-out infinite; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes slide { from { left: -34%; } to { left: 100%; } }
+  @keyframes bump { 35% { transform: translateY(-3px); } }
+  @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="tabs" id="tabs"></div>
+
+<div class="bar">
+  <button class="btn" id="back" title="Atrás" disabled><span class="ico" data-i="back"></span></button>
+  <button class="btn" id="fwd" title="Adelante" disabled><span class="ico" data-i="fwd"></span></button>
+  <button class="btn" id="reload" title="Recargar"><span class="ico" data-i="reload"></span></button>
+
+  <div class="address empty" id="address">
+    <span class="state ico" data-i="search"></span>
+    <div class="shown" id="shown"></div>
+    <input id="omni" type="text" spellcheck="false" autocomplete="off" placeholder="Buscar o escribir una dirección">
+  </div>
+
+  <button class="shield" id="shield" title="Rastreadores bloqueados en esta página">
+    <span class="ico" data-i="shield"></span><span class="n" id="count">0</span>
+  </button>
+  <button class="btn" id="menu" title="Menú"><span class="ico" data-i="menu"></span></button>
+  <div class="progress" id="progress"><i></i></div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const ICONS = {
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    fwd: '<path d="M9 5l7 7-7 7"/>',
+    reload: '<path d="M19 12a7 7 0 1 1-2.2-5.1"/><path d="M19 4.5v4.4h-4.4"/>',
+    stop: '<path d="M6 6l12 12M18 6L6 18"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11"/>',
+    open: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8.5 11V8.5a3.5 3.5 0 0 1 6.6-1.6"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+    shield: '<path d="M12 3.5l7 2.6v5.4c0 4.4-2.9 7.6-7 9-4.1-1.4-7-4.6-7-9V6.1z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    menu: '<circle cx="12" cy="5.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="18.5" r="1.2"/>',
+  };
+  // Servo does not paint inline <svg>, but it does paint SVG images, so icons are
+  // <img> elements with the colour baked into a data URI.
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue('--' + v).trim() || '#888';
+  const uri = (n, color) => 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`);
+  function draw(el) {
+    const host = el.parentElement;
+    let t = el.dataset.t || 'muted';
+    if (host && host.classList.contains('hv') && t === 'muted') t = 'text';
+    if (host && host.disabled) t = 'faint';
+    const key = el.dataset.i + '|' + t;
+    if (el.dataset.k === key && el.firstChild) return;
+    el.dataset.k = key;
+    el.innerHTML = '';
+    const img = document.createElement('img');
+    img.alt = ''; img.draggable = false; img.src = uri(el.dataset.i, css(t));
+    el.append(img);
+  }
+  const setIcon = (el, n, base) => { el.dataset.i = n; if (base) el.dataset.t = base; draw(el); };
+  const paintIcons = () => document.querySelectorAll('.ico').forEach(draw);
+  document.addEventListener('mouseover', e => { const h = e.target.closest && e.target.closest('.btn,.shield,.new-tab,.close'); if (h && !h.classList.contains('hv')) { h.classList.add('hv'); paintIcons(); } });
+  document.addEventListener('mouseout', e => { const h = e.target.closest && e.target.closest('.btn,.shield,.new-tab,.close'); if (h && h.classList.contains('hv') && !(e.relatedTarget && h.contains(e.relatedTarget))) { h.classList.remove('hv'); paintIcons(); } });
+  paintIcons();
+  const state = { tabs: [], url: '', canBack: false, canForward: false, loading: false, blocked: 0 };
+
+  // Commands go to the host as a navigation the host intercepts and cancels.
+  const send = (name, arg) => {
+    const q = arg === undefined ? '' : '?v=' + encodeURIComponent(arg);
+    location.href = 'mercbave://cmd/' + name + q;
+  };
+
+  const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const hostOf = u => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return ''; } };
+
+  function renderTabs() {
+    const root = $('tabs');
+    root.textContent = '';
+    for (const t of state.tabs) {
+      const el = document.createElement('div');
+      el.className = 'tab' + (t.active ? ' active' : '') + (t.loading ? ' loading' : '');
+      const host = hostOf(t.url);
+      const mark = document.createElement('span');
+      mark.className = 'mark';
+      if (host) {
+        const h = hue(host);
+        mark.style.setProperty('--mark', `hsl(${h} 38% 38%)`);
+        mark.textContent = host[0].toUpperCase();
+      }
+      const title = document.createElement('span');
+      title.className = 'title';
+      title.textContent = t.title || host || 'Nueva pestaña';
+      const close = document.createElement('button');
+      close.className = 'close'; close.title = 'Cerrar pestaña';
+      close.innerHTML = '<span class="ico" data-i="stop"></span>';
+      close.addEventListener('click', e => { e.stopPropagation(); send('close', t.id); });
+      el.append(mark, title, close);
+      el.addEventListener('mousedown', e => { if (e.button === 0) send('activate', t.id); else if (e.button === 1) send('close', t.id); });
+      root.append(el);
+    }
+    const add = document.createElement('button');
+    add.className = 'new-tab'; add.title = 'Nueva pestaña';
+    add.innerHTML = '<span class="ico" data-i="plus"></span>';
+    add.addEventListener('click', () => send('newtab'));
+    root.append(add);
+  }
+
+  function renderAddress() {
+    const box = $('address'), input = $('omni'), shown = $('shown');
+    const focused = box.classList.contains('focus');
+    if (!focused) input.value = state.url;
+    box.classList.toggle('empty', !state.url);
+    box.classList.toggle('secure', state.url.startsWith('https:'));
+    box.classList.toggle('insecure', state.url.startsWith('http:'));
+    setIcon(box.querySelector('.state'),
+      state.url.startsWith('https:') ? 'lock' : state.url.startsWith('http:') ? 'open' : 'search',
+      state.url.startsWith('https:') ? 'accent' : state.url.startsWith('http:') ? 'danger' : 'muted');
+    shown.textContent = '';
+    try {
+      const u = new URL(state.url);
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        const b = document.createElement('b'); b.textContent = u.host.replace(/^www\./, '');
+        const rest = document.createElement('span');
+        rest.textContent = (u.pathname === '/' ? '' : u.pathname) + u.search;
+        shown.append(b, rest);
+      } else { const s = document.createElement('span'); s.textContent = state.url; shown.append(s); }
+    } catch {}
+  }
+
+  function renderChrome() {
+    $('back').disabled = !state.canBack;
+    $('fwd').disabled = !state.canForward;
+    setIcon($('reload').firstElementChild, state.loading ? 'stop' : 'reload', 'muted');
+    $('reload').title = state.loading ? 'Detener' : 'Recargar';
+    $('progress').classList.toggle('on', state.loading);
+    const sh = $('shield');
+    const n = state.blocked | 0;
+    if ($('count').textContent !== String(n)) {
+      $('count').textContent = n;
+      sh.classList.remove('bump'); void sh.offsetWidth; if (n > 0) sh.classList.add('bump');
+    }
+    sh.classList.toggle('on', n > 0);
+    setIcon(sh.firstElementChild, 'shield', n > 0 ? 'accent' : 'muted');
+    paintIcons();
+  }
+
+  const render = () => { renderTabs(); renderAddress(); renderChrome(); };
+
+  // Host -> page
+  window.mb = { update(s) { Object.assign(state, s); render(); }, focusAddress() { $('omni').focus(); } };
+
+  // Page -> host
+  $('back').addEventListener('click', () => send('back'));
+  $('fwd').addEventListener('click', () => send('forward'));
+  $('reload').addEventListener('click', () => send(state.loading ? 'stop' : 'reload'));
+  $('shield').addEventListener('click', () => send('shield'));
+  $('menu').addEventListener('click', () => send('menu'));
+
+  const box = $('address'), omni = $('omni');
+  box.addEventListener('mousedown', e => { if (e.target !== omni) { e.preventDefault(); omni.focus(); } });
+  omni.addEventListener('focus', () => { box.classList.add('focus'); omni.select(); renderAddress(); });
+  omni.addEventListener('blur', () => { box.classList.remove('focus'); renderAddress(); });
+  omni.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { const v = omni.value.trim(); if (v) { send('go', v); omni.blur(); } }
+    else if (e.key === 'Escape') { omni.blur(); }
+  });
+
+  render();
+
+  // Standalone preview (served over http): fake state so the design can be reviewed.
+  if (location.protocol.startsWith('http')) {
+    window.mb.update({
+      tabs: [
+        { id: 1, title: 'Rust Programming Language', url: 'https://www.rust-lang.org/', active: true },
+        { id: 2, title: 'Cargando…', url: 'https://docs.rs/servo/latest/servo/', loading: true },
+        { id: 3, title: '', url: '' },
+        { id: 4, title: 'Hacker News', url: 'http://news.ycombinator.com/' },
+      ],
+      url: 'https://www.rust-lang.org/learn/get-started', canBack: true, canForward: false, loading: true, blocked: 12,
+    });
+  }
+})();
+</script>
+</body>
+</html>

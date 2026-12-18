@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nueva pestaña</title>
+<style>
+  :root { color-scheme: dark light; --bg: #141517; --field: #1c1d21; --line: #2c2d32; --text: #ebe9e4; --muted: #85847f; --accent: #bfe83c; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f2f1ec; --field: #fbfaf7; --line: #d6d4cb; --text: #1c1c1a; --muted: #6d6c66; --accent: #4f7400; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    display: grid; place-items: center; padding-bottom: 12vh;
+  }
+  main { width: min(560px, 86vw); }
+  h1 { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; margin-bottom: 26px; }
+  h1 span { color: var(--accent); }
+  form { position: relative; }
+  input {
+    width: 100%; height: 50px; padding: 0 18px 0 48px; font: inherit; color: var(--text);
+    background: var(--field); border: 1px solid var(--line); border-radius: 14px; outline: 0;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input::placeholder { color: var(--muted); }
+  input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+  svg { position: absolute; left: 17px; top: 16px; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Merc<span>Bave</span></h1>
+  <form action="https://duckduckgo.com/" method="get">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+    <input name="q" type="text" placeholder="Buscar en la web" autocomplete="off" autofocus>
+  </form>
+</main>
+</body>
+</html>
