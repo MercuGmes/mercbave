@@ -6,6 +6,7 @@
 //! the host talks back by calling `window.mb.update(...)` in that page.
 //!
 //! Usage: `mercbave-window [address] [filter-list.txt]`
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::cell::{Cell, RefCell};
 use std::error::Error;
@@ -13,7 +14,7 @@ use std::rc::{Rc, Weak};
 
 use euclid::default::{Point2D, Rect, Size2D};
 use euclid::Scale;
-use mercbave_core::{resolve_input, Decision, PrivacyEngine, ResourceKind, SearchEngine};
+use mercbave_core::{Bookmarks, History, resolve_input, Decision, PrivacyEngine, ResourceKind, SearchEngine};
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::json;
 use servo::{
@@ -26,9 +27,9 @@ use servo::{
 use url::Url;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, MouseButton as WinitButton, MouseScrollDelta, WindowEvent, Ime};
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key as WKey, ModifiersState, NamedKey as WNamed};
+use winit::keyboard::{Key as WKey, ModifiersState, NamedKey as WNamed, PhysicalKey};
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
@@ -40,6 +41,21 @@ const NEWTAB_HTML: &str = include_str!("../ui/newtab.html");
 
 fn data_url(html: &str) -> Url {
     Url::parse(&format!("data:text/html;charset=utf-8,{}", utf8_percent_encode(html, NON_ALPHANUMERIC))).unwrap()
+}
+
+fn data_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let dir = base.join("MercBave");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
 const DEFAULT_FILTERS: &str = include_str!("../filters/default.txt");
@@ -94,6 +110,9 @@ struct AppState {
     cursor: Cell<DevicePoint>,
     mods: Cell<ModifiersState>,
     keys_to_chrome: Cell<bool>,
+    zoom: Cell<f32>,
+    history: RefCell<History>,
+    bookmarks: RefCell<Bookmarks>,
     me: RefCell<Weak<AppState>>,
 }
 
@@ -158,6 +177,47 @@ impl AppState {
         chrome.evaluate_javascript(format!("window.mb&&window.mb.update({state})"), |_| {});
     }
 
+    fn newtab_html(&self) -> String {
+        let marks: String = self
+            .bookmarks
+            .borrow()
+            .iter()
+            .take(12)
+            .map(|(u, t)| {
+                let label = if t.is_empty() { u.as_str() } else { t.as_str() };
+                format!("<a href=\"{}\"><b>{}</b><i>{}</i></a>", html_escape(u), html_escape(&label.chars().take(1).collect::<String>().to_uppercase()), html_escape(label))
+            })
+            .collect();
+        NEWTAB_HTML.replace("<!--MARKS-->", &marks)
+    }
+
+    fn toggle_bookmark(&self) {
+        let (url, title) = {
+            let tabs = self.tabs.borrow();
+            let Some(t) = tabs.get(self.active.get()) else { return };
+            (t.url.clone(), t.title.clone())
+        };
+        let Ok(url) = Url::parse(&url) else { return };
+        if !matches!(url.scheme(), "http" | "https") {
+            return;
+        }
+        {
+            let mut b = self.bookmarks.borrow_mut();
+            if !b.remove(&url) {
+                b.add(&url, &title);
+            }
+            let _ = b.save(&data_dir().join("bookmarks.json"));
+        }
+    }
+
+    fn set_zoom(&self, z: f32) {
+        let z = z.clamp(0.3, 5.0);
+        self.zoom.set(z);
+        for t in self.tabs.borrow().iter() {
+            t.webview.set_page_zoom(z);
+        }
+    }
+
     fn update_window_title(&self) {
         let tabs = self.tabs.borrow();
         if let Some(t) = tabs.get(self.active.get()) {
@@ -177,7 +237,7 @@ impl AppState {
 
     fn open_tab(&self, url: Option<Url>) {
         let blank = url.is_none();
-        let url = url.unwrap_or_else(|| data_url(NEWTAB_HTML));
+        let url = url.unwrap_or_else(|| data_url(&self.newtab_html()));
         let webview = self.new_webview(url.clone());
         self.adopt_tab(webview, url, blank);
     }
@@ -407,6 +467,15 @@ impl WebViewDelegate for AppState {
             }
             return;
         }
+        if matches!(status, LoadStatus::Complete) {
+            if let (Some(url), title) = (wv.url(), wv.page_title().unwrap_or_default()) {
+                if matches!(url.scheme(), "http" | "https") {
+                    let mut h = self.history.borrow_mut();
+                    h.record(&url, &title);
+                    let _ = h.save(&data_dir().join("history.json"));
+                }
+            }
+        }
         let loading = !matches!(status, LoadStatus::Complete | LoadStatus::Stopped);
         if self.with_tab(&wv, |t| t.loading = loading).is_some() {
             self.push_state();
@@ -489,6 +558,14 @@ impl ApplicationHandler<WakerEvent> for App {
                     .with_inner_size(LogicalSize::new(1280.0, 800.0)),
             )
             .expect("failed to create window");
+        window.set_ime_allowed(true);
+        if let Ok(img) = image::load_from_memory(include_bytes!("../assets/icon.png")) {
+            let img = img.resize(64, 64, image::imageops::FilterType::Lanczos3).to_rgba8();
+            let (w, h) = img.dimensions();
+            if let Ok(icon) = winit::window::Icon::from_rgba(img.into_raw(), w, h) {
+                window.set_window_icon(Some(icon));
+            }
+        }
         let window_handle = window.window_handle().expect("no window handle");
         let window_ctx = Rc::new(
             WindowRenderingContext::new(display_handle, window_handle, window.inner_size())
@@ -522,6 +599,9 @@ impl ApplicationHandler<WakerEvent> for App {
             cursor: Cell::new(DevicePoint::default()),
             mods: Cell::new(ModifiersState::empty()),
             keys_to_chrome: Cell::new(false),
+            zoom: Cell::new(1.0),
+            history: RefCell::new(History::load(&data_dir().join("history.json")).unwrap_or_default()),
+            bookmarks: RefCell::new(Bookmarks::load(&data_dir().join("bookmarks.json")).unwrap_or_default()),
             me: RefCell::new(Weak::new()),
         });
         *state.me.borrow_mut() = Rc::downgrade(&state);
@@ -601,6 +681,22 @@ impl ApplicationHandler<WakerEvent> for App {
                     )),
                 );
             }
+            WindowEvent::Ime(Ime::Commit(text)) => {
+                for ch in text.chars() {
+                    for st in [KeyState::Down, KeyState::Up] {
+                        let ev = KeyboardEvent::new_without_event(
+                            st,
+                            Key::Character(ch.to_string()),
+                            Code::Unidentified,
+                            Location::Standard,
+                            Modifiers::empty(),
+                            false,
+                            true,
+                        );
+                        state.send_input(state.keys_to_chrome.get(), InputEvent::Keyboard(ev));
+                    }
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
                 let mods = state.mods.get();
@@ -611,7 +707,10 @@ impl ApplicationHandler<WakerEvent> for App {
                     let ev = KeyboardEvent::new_without_event(
                         if pressed { KeyState::Down } else { KeyState::Up },
                         key,
-                        Code::Unidentified,
+                        match event.physical_key {
+                            PhysicalKey::Code(c) => format!("{c:?}").parse::<Code>().unwrap_or(Code::Unidentified),
+                            _ => Code::Unidentified,
+                        },
                         Location::Standard,
                         to_servo_mods(mods),
                         event.repeat,
@@ -632,6 +731,7 @@ fn handle_shortcut(state: &AppState, key: &WKey, mods: ModifiersState) -> bool {
     match key {
         WKey::Character(c) if ctrl => match c.to_lowercase().as_str() {
             "l" => state.focus_address(),
+            "d" => state.toggle_bookmark(),
             "t" => state.open_tab(None),
             "w" => {
                 let id = state.tabs.borrow().get(state.active.get()).map(|t| t.id);
@@ -644,8 +744,32 @@ fn handle_shortcut(state: &AppState, key: &WKey, mods: ModifiersState) -> bool {
                     wv.reload();
                 }
             }
+            "+" | "=" => state.set_zoom(state.zoom.get() + 0.1),
+            "-" | "_" => state.set_zoom(state.zoom.get() - 0.1),
+            "0" => state.set_zoom(1.0),
+            d if d.len() == 1 && d.chars().all(|c| ('1'..='9').contains(&c)) => {
+                let n = d.parse::<usize>().unwrap();
+                let len = state.tabs.borrow().len();
+                let idx = if n == 9 { len - 1 } else { n - 1 };
+                let id = state.tabs.borrow().get(idx).map(|t| t.id);
+                if let Some(id) = id {
+                    state.activate(id);
+                }
+            }
             _ => return false,
         },
+        WKey::Named(WNamed::Tab) if ctrl => {
+            let (len, cur) = (state.tabs.borrow().len(), state.active.get());
+            let idx = if mods.shift_key() { (cur + len - 1) % len } else { (cur + 1) % len };
+            let id = state.tabs.borrow().get(idx).map(|t| t.id);
+            if let Some(id) = id {
+                state.activate(id);
+            }
+        }
+        WKey::Named(WNamed::F11) => {
+            let on = state.window.fullscreen().is_none();
+            state.window.set_fullscreen(on.then(|| winit::window::Fullscreen::Borderless(None)));
+        }
         WKey::Named(WNamed::F5) => {
             if let Some(wv) = active {
                 wv.reload();
@@ -694,6 +818,15 @@ fn to_servo_key(key: &WKey) -> Option<Key> {
             WNamed::End => Key::Named(NamedKey::End),
             WNamed::PageUp => Key::Named(NamedKey::PageUp),
             WNamed::PageDown => Key::Named(NamedKey::PageDown),
+            WNamed::Insert => Key::Named(NamedKey::Insert),
+            WNamed::F1 => Key::Named(NamedKey::F1),
+            WNamed::F2 => Key::Named(NamedKey::F2),
+            WNamed::F3 => Key::Named(NamedKey::F3),
+            WNamed::F4 => Key::Named(NamedKey::F4),
+            WNamed::F7 => Key::Named(NamedKey::F7),
+            WNamed::F8 => Key::Named(NamedKey::F8),
+            WNamed::F9 => Key::Named(NamedKey::F9),
+            WNamed::F10 => Key::Named(NamedKey::F10),
             _ => return None,
         },
         _ => return None,

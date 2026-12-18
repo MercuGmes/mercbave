@@ -1,0 +1,7 @@
+MercBave
+Copyright (c) MercBave contributors. Código propio bajo licencia MIT (ver LICENSE).
+
+Este programa incorpora Servo (https://servo.org), distribuido bajo la
+Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/). El código fuente de
+Servo está disponible en https://github.com/servo/servo. Las demás dependencias
+conservan sus propias licencias, listadas en Cargo.lock y en sus repositorios.

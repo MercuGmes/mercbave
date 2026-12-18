@@ -1,0 +1,32 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, ext: .exe }
+          - { os: ubuntu-latest, name: linux, ext: '' }
+          - { os: macos-latest, name: macos, ext: '' }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Dependencias (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libfontconfig1-dev libudev-dev clang cmake nasm ninja-build
+      - name: Dependencias (macOS)
+        if: matrix.os == 'macos-latest'
+        run: brew install cmake nasm ninja
+      - name: Dependencias (Windows)
+        if: matrix.os == 'windows-latest'
+        run: choco install -y nasm cmake ninja llvm
+      - run: cargo build --release -p mercbave-window
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mercbave-${{ matrix.name }}
+          path: target/release/mercbave-window${{ matrix.ext }}
