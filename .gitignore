@@ -5,3 +5,4 @@ target/
 .install.log
 *.log
 .run.*
+dist/
