@@ -37,6 +37,7 @@ use winit::window::{Window, WindowId};
 const CHROME_CSS_PX: f32 = 88.0;
 
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
+const INTERNAL_HTML: &str = include_str!("../ui/internal.html");
 const NEWTAB_HTML: &str = include_str!("../ui/newtab.html");
 
 fn data_url(html: &str) -> Url {
@@ -189,6 +190,58 @@ impl AppState {
             })
             .collect();
         NEWTAB_HTML.replace("<!--MARKS-->", &marks)
+    }
+
+    fn internal_page(&self, title: &str, body: &str) -> Url {
+        data_url(&INTERNAL_HTML.replace("<!--TITLE-->", &html_escape(title)).replace("<!--BODY-->", body))
+    }
+
+    fn open_library(&self) {
+        let rows = |items: Vec<(String, String)>| -> String {
+            if items.is_empty() {
+                return "<p class=\"empty\">Nada por aquí todavía.</p>".into();
+            }
+            items
+                .iter()
+                .map(|(u, t)| {
+                    let label = if t.is_empty() { u } else { t };
+                    format!("<a class=\"row\" href=\"{}\"><b>{}</b><i>{}</i></a>", html_escape(u), html_escape(label), html_escape(u))
+                })
+                .collect()
+        };
+        let marks = rows(self.bookmarks.borrow().iter().cloned().collect());
+        let hist = rows(self.history.borrow().search("").iter().take(200).map(|e| (e.url.clone(), e.title.clone())).collect());
+        let body = format!(
+            "<h1>Biblioteca</h1><p class=\"sub\">Tus marcadores y lo que más visitas. Todo se guarda solo en este equipo.</p>\
+             <input id=\"q\" placeholder=\"Filtrar\" autocomplete=\"off\"><h2>Marcadores</h2>{marks}<h2>Historial</h2>{hist}"
+        );
+        self.open_tab(Some(self.internal_page("Biblioteca", &body)));
+    }
+
+    fn open_privacy(&self) {
+        let (n, urls): (u64, Vec<String>) = {
+            let tabs = self.tabs.borrow();
+            match tabs.get(self.active.get()) {
+                Some(t) => {
+                    let mut v: Vec<String> = t.blocked_urls.iter().cloned().collect();
+                    v.sort();
+                    (t.blocked, v)
+                }
+                None => (0, vec![]),
+            }
+        };
+        let list: String = if urls.is_empty() {
+            "<p class=\"empty\">No se bloqueó nada en la pestaña anterior.</p>".into()
+        } else {
+            urls.iter().map(|u| format!("<div class=\"row\"><i>{}</i></div>", html_escape(u))).collect()
+        };
+        let body = format!(
+            "<h1>Privacidad</h1><p class=\"sub\">Lo que MercBave frenó en la pestaña desde la que abriste esto.</p>\
+             <div class=\"big\">{n}</div><p class=\"sub\">recursos bloqueados</p><h2>Bloqueados</h2>{list}\
+             <h2>Protecciones activas</h2><div class=\"row\"><b>Bloqueo de rastreadores y anuncios</b><i>Filtros propios, sin enviar nada a terceros</i></div>\
+             <div class=\"row\"><b>HTTPS por defecto</b><i>Las direcciones http se suben a https</i></div>"
+        );
+        self.open_tab(Some(self.internal_page("Privacidad", &body)));
     }
 
     fn toggle_bookmark(&self) {
@@ -364,6 +417,8 @@ impl AppState {
             }
             ("go", Some(v)) => self.navigate_input(&v),
             ("newtab", _) => self.open_tab(None),
+            ("menu", _) => self.open_library(),
+            ("shield", _) => self.open_privacy(),
             ("close", Some(v)) => {
                 if let Ok(id) = v.parse() {
                     self.close_tab(id)
@@ -732,6 +787,7 @@ fn handle_shortcut(state: &AppState, key: &WKey, mods: ModifiersState) -> bool {
         WKey::Character(c) if ctrl => match c.to_lowercase().as_str() {
             "l" => state.focus_address(),
             "d" => state.toggle_bookmark(),
+            "h" => state.open_library(),
             "t" => state.open_tab(None),
             "w" => {
                 let id = state.tabs.borrow().get(state.active.get()).map(|t| t.id);

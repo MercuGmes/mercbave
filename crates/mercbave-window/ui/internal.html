@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title><!--TITLE--></title>
+<style>
+  :root { color-scheme: dark light; --bg: #141517; --field: #1c1d21; --line: #2c2d32; --text: #ebe9e4; --muted: #85847f; --accent: #bfe83c; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f2f1ec; --field: #fbfaf7; --line: #d6d4cb; --text: #1c1c1a; --muted: #6d6c66; --accent: #4f7400; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; padding: 48px 6vw; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin-bottom: 4px; }
+  .sub { color: var(--muted); margin-bottom: 28px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; margin: 30px 0 10px; }
+  input { width: 100%; height: 44px; padding: 0 16px; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 12px; outline: 0; margin-bottom: 6px; }
+  input:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 12px; align-items: baseline; padding: 9px 12px; border-radius: 9px; color: var(--text); text-decoration: none; }
+  .row:hover { background: var(--field); }
+  .row b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 46%; }
+  .row i { font-style: normal; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .empty { color: var(--muted); padding: 9px 12px; }
+  .big { font-size: 54px; font-weight: 650; letter-spacing: -0.03em; color: var(--accent); line-height: 1; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+<!--BODY-->
+</main>
+<script>
+  const q = document.getElementById('q');
+  if (q) q.addEventListener('input', () => {
+    const t = q.value.toLowerCase();
+    document.querySelectorAll('.row').forEach(r => r.classList.toggle('hidden', !r.textContent.toLowerCase().includes(t)));
+  });
+</script>
+</body>
+</html>
