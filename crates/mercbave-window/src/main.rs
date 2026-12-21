@@ -105,12 +105,27 @@ fn favicon_uri(wv: &WebView) -> Option<String> {
 
 const DEFAULT_FILTERS: &str = include_str!("../filters/default.txt");
 
+static MULTIPROCESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn main() -> Result<(), Box<dyn Error>> {
+    // Proceso hijo de contenido: Servo nos relanza con este argumento.
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("--content-process") {
+        if let Some(token) = raw.get(1) {
+            servo::run_content_process(token.clone());
+        }
+        return Ok(());
+    }
+    let saved = Settings::load(&data_dir().join("settings.json")).unwrap_or_default();
+    if saved.multiprocess || raw.iter().any(|a| a == "--multiproceso") {
+        MULTIPROCESS.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .expect("failed to install crypto provider");
 
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).filter(|a| a != "--multiproceso");
     let start = match args.next() {
         Some(input) => Some(resolve_input(&input, &SearchEngine::DUCKDUCKGO).ok_or("empty address")?.url().clone()),
         None => None,
@@ -291,6 +306,7 @@ impl AppState {
              <h2>Apariencia</h2><div class=\"chips\">{}{}{}</div><div class=\"chips sws\">{swatches}</div>\
              <h2>Privacidad</h2><p class=\"lbl\">Bloquear rastreadores y anuncios</p><div class=\"chips\">{}</div>\
              <p class=\"lbl\">Subir http a https automáticamente</p><div class=\"chips\">{}</div>\
+             <p class=\"lbl\">Aislar cada pestaña en su propio proceso (si una falla, no se cae todo; usa más memoria y abre algo más lento; se aplica al reiniciar)</p><div class=\"chips\">{}</div>\
              <h2>Datos</h2><div class=\"chips\"><a class=\"chip\" href=\"mercbave://clear/history\">Borrar historial</a><a class=\"chip\" href=\"mercbave://clear/bookmarks\">Borrar marcadores</a></div>",
             chip("search", "duckduckgo", "DuckDuckGo", &s.search),
             chip("search", "brave", "Brave Search", &s.search),
@@ -299,6 +315,7 @@ impl AppState {
             chip("theme", "light", "Claro", &s.theme),
             onoff("blocker", s.blocker),
             onoff("https", s.https),
+            onoff("multiprocess", s.multiprocess),
         );
         drop(s);
         self.internal_page("Ajustes", &body)
@@ -924,7 +941,10 @@ impl ApplicationHandler<WakerEvent> for App {
             window_ctx.offscreen_context(winit::dpi::PhysicalSize::new(size.width.max(1), size.height.saturating_sub(ch).max(1))),
         );
 
-        let servo = ServoBuilder::default().event_loop_waker(Box::new(waker.clone())).build();
+        let servo = ServoBuilder::default()
+            .opts(servo::Opts { multiprocess: MULTIPROCESS.load(std::sync::atomic::Ordering::Relaxed), ..Default::default() })
+            .event_loop_waker(Box::new(waker.clone()))
+            .build();
         servo.setup_logging();
 
         let state = Rc::new(AppState {

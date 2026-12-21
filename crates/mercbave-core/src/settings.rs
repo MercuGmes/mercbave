@@ -20,11 +20,12 @@ pub struct Settings {
     pub accent: String,
     pub blocker: bool,
     pub https: bool,
+    pub multiprocess: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { search: "duckduckgo".into(), theme: "auto".into(), accent: "lima".into(), blocker: true, https: true }
+        Self { search: "duckduckgo".into(), theme: "auto".into(), accent: "lima".into(), blocker: true, https: true, multiprocess: false }
     }
 }
 
@@ -47,6 +48,7 @@ impl Settings {
             ("accent", v) if ACCENTS.iter().any(|a| a.0 == v) => self.accent = v.into(),
             ("blocker", "on" | "off") => self.blocker = value == "on",
             ("https", "on" | "off") => self.https = value == "on",
+            ("multiprocess", "on" | "off") => self.multiprocess = value == "on",
             _ => return false,
         }
         true

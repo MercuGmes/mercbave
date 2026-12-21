@@ -56,7 +56,7 @@ Pruebas del núcleo: `cargo test`.
 
 - Descargas.
 - Listas de filtros grandes (EasyList) cargadas desde la interfaz.
-- Aislamiento por procesos.
+- Aislamiento por procesos con sandbox (Servo aún no lo soporta en Windows).
 - Linux, macOS y Android.
 
 ## Licencia
