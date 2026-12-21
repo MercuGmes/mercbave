@@ -165,6 +165,7 @@ struct AppState {
     menu_ready: Cell<bool>,
     menu_hover: Cell<bool>,
     swallow_release: Cell<bool>,
+    user_nav: Cell<bool>,
     history: RefCell<History>,
     bookmarks: RefCell<Bookmarks>,
     me: RefCell<Weak<AppState>>,
@@ -602,6 +603,7 @@ impl AppState {
             _ => target,
         };
         if let Some(wv) = self.active_webview() {
+            self.user_nav.set(true);
             wv.load(target);
         }
         self.keys_to_chrome.set(false);
@@ -836,6 +838,16 @@ impl WebViewDelegate for AppState {
             }
             return;
         }
+        // Una página web no puede llevar la pestaña a file:, data: ni esquemas raros.
+        // Lo que escribe la persona en la barra de direcciones sí se respeta.
+        let user = self.user_nav.replace(false);
+        if !user {
+            let from_web = wv.url().is_some_and(|u| matches!(u.scheme(), "http" | "https"));
+            if from_web && !matches!(req.url.scheme(), "http" | "https" | "about") {
+                req.deny();
+                return;
+            }
+        }
         // HTTPS-by-default for links and redirects too.
         if req.url.scheme() == "http" && self.settings.borrow().https {
             let url = req.url.clone();
@@ -938,6 +950,7 @@ impl ApplicationHandler<WakerEvent> for App {
             menu_ready: Cell::new(false),
             menu_hover: Cell::new(false),
             swallow_release: Cell::new(false),
+            user_nav: Cell::new(false),
             history: RefCell::new(History::load(&data_dir().join("history.json")).unwrap_or_default()),
             bookmarks: RefCell::new(Bookmarks::load(&data_dir().join("bookmarks.json")).unwrap_or_default()),
             me: RefCell::new(Weak::new()),
