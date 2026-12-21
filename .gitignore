@@ -7,3 +7,4 @@ target/
 .run.*
 dist/
 docs/ESTADO.md
+dist/*.cer
