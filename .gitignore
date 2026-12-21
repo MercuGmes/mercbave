@@ -6,3 +6,4 @@ target/
 *.log
 .run.*
 dist/
+docs/ESTADO.md

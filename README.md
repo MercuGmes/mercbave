@@ -1,54 +1,64 @@
 # MercBave
 
-A privacy-focused web browser written in Rust, in the spirit of Brave: ad and
-tracker blocking and HTTPS-by-default, built on a Rust engine instead of Chromium.
-
-> **Status: experimental.** Pages render through Servo in a native window with tabs,
-> an address bar and a shield counter, and MercBave's own request filter sits in
-> front of every sub-resource. Typing into web pages works for basic keys only.
+Navegador de escritorio escrito en Rust, con bloqueo de rastreadores y HTTPS por defecto.
+Usa [Servo](https://servo.org) como motor en lugar de Chromium y un bloqueador propio.
 
 ![MercBave](docs/screenshot.png)
 
-## Architecture
+> Estado: experimental. Sirve para probar y desarrollar; no lo uses para banca ni para
+> sitios críticos (ver [SECURITY.md](SECURITY.md)).
 
-| Crate | Role |
+## Qué incluye
+
+- Pestañas, barra de direcciones, marcadores, historial y favicons.
+- Bloqueador de rastreadores y anuncios propio, con listas en sintaxis Adblock.
+- HTTPS por defecto.
+- Ajustes: buscador, tema claro/oscuro, color de acento.
+- Todo se guarda solo en el equipo, en `%APPDATA%\MercBave`.
+
+## Atajos
+
+| Atajo | Acción |
 |---|---|
-| `mercbave-core` | Engine-agnostic logic: address-bar resolution, tabs and navigation history, history/bookmark storage, privacy engine (own filter engine (EasyList-style lists) + HTTPS upgrade). |
-| `mercbave-desktop` | Text front-end to exercise `mercbave-core` without an engine. |
-| `mercbave-window` | Native window embedding [Servo](https://servo.org); every sub-resource request goes through the privacy engine. |
+| Ctrl+T / Ctrl+W | Nueva pestaña / cerrar |
+| Ctrl+Tab, Ctrl+1..9 | Cambiar de pestaña |
+| Ctrl+L, F6 | Barra de direcciones |
+| Ctrl+D | Guardar marcador |
+| Ctrl+H | Biblioteca |
+| Ctrl++, Ctrl+-, Ctrl+0 | Zoom |
+| Alt+Izq / Alt+Der | Atrás / adelante |
+| F5, Ctrl+R | Recargar |
+| F11 | Pantalla completa |
 
-Keeping the logic independent of the engine lets desktop and mobile shells share it.
+## Estructura
 
-## Roadmap
+| Crate | Función |
+|---|---|
+| `mercbave-core` | Lógica independiente del motor: barra de direcciones, pestañas, historial, marcadores, ajustes y motor de filtros. |
+| `mercbave-window` | Ventana nativa con Servo. La interfaz es HTML (`crates/mercbave-window/ui`). |
+| `mercbave-desktop` | Interfaz de texto para probar el núcleo sin motor. |
 
-- [x] Omnibox, tabs, history, bookmarks, privacy engine
-- [x] Servo-backed window (desktop)
-- [x] Tabs, address bar, shield counter (UI is HTML in a second Servo view: `crates/mercbave-window/ui`)
-- [ ] Full keyboard input, IME, text selection and clipboard in pages
-- [ ] Downloads, bookmarks and history UI, settings page
-- [ ] Load EasyList / Brave filter lists, block at the network layer
-- [ ] Persistent profile, settings
-- [ ] CI releases for Windows, Linux, macOS
-- [ ] Android, then iOS
+## Compilar (Windows)
 
-## Build the window (Windows)
-
-Needs LLVM/clang, NASM, CMake and Ninja on `PATH`, and `LIBCLANG_PATH` pointing at LLVM's `bin`.
-The first build of Servo takes 20-30 minutes.
-
-```
-cargo run -p mercbave-window -- example.com [filters.txt]
-```
-
-Shortcuts: Ctrl+T new tab, Ctrl+W close, Ctrl+L or F6 address bar, Ctrl+R or F5 reload, Alt+Left/Right back and forward.
-
-## Try the logic only
+Hace falta Rust, LLVM/clang, NASM, CMake y Ninja en el `PATH`, y `LIBCLANG_PATH` apuntando
+a la carpeta `bin` de LLVM.
 
 ```
-cargo test
-cargo run -p mercbave-desktop            # optionally: cargo run -p mercbave-desktop -- easylist.txt
+cargo run --profile fast -p mercbave-window -- example.com
 ```
 
-## License
+La primera compilación de Servo tarda un buen rato. Para el binario final:
+`cargo build --release -p mercbave-window`.
 
-MIT. Servo is MPL-2.0; files taken from it keep that license.
+Pruebas del núcleo: `cargo test`.
+
+## Pendiente
+
+- Descargas.
+- Listas de filtros grandes (EasyList) cargadas desde la interfaz.
+- Aislamiento por procesos.
+- Linux, macOS y Android.
+
+## Licencia
+
+MIT para el código de MercBave. Servo se distribuye bajo MPL-2.0; ver [NOTICE](NOTICE).
