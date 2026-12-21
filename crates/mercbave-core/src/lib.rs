@@ -6,10 +6,12 @@
 pub mod filter;
 pub mod omnibox;
 pub mod privacy;
+pub mod settings;
 pub mod store;
 pub mod tabs;
 
 pub use omnibox::{resolve_input, Resolved, SearchEngine};
 pub use privacy::{Decision, PrivacyEngine, ResourceKind};
+pub use settings::{Settings, ACCENTS};
 pub use store::{Bookmarks, History, HistoryEntry};
 pub use tabs::{Tab, TabId, TabManager};

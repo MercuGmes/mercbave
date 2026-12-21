@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Menú</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --strip: #0d0e10; --surface: #1a1b1e; --surface-hover: #26272c; --field: #111214; --line: #2a2b30;
+    --text: #ebe9e4; --muted: #85847f; --faint: #5b5a56; --accent: #bfe83c;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --strip: #dedcd5; --surface: #f6f5f1; --surface-hover: #e9e7e0; --field: #eceae3; --line: #d3d1c9; --text: #1c1c1a; --muted: #6d6c66; --faint: #a09f98; --accent: #4f7400; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: var(--surface); }
+  body { font: 13.5px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); user-select: none; cursor: default; border: 1px solid var(--line); border-radius: 12px; padding: 6px; }
+  a { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 12px; border-radius: 8px; color: var(--text); text-decoration: none; }
+  a:hover { background: var(--surface-hover); }
+  a small { color: var(--faint); font-size: 12px; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
+  .zoom { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 6px 0 12px; }
+  .zoom span { color: var(--muted); }
+  .zoom div { display: flex; align-items: center; gap: 2px; }
+  .zoom a { width: 32px; height: 30px; justify-content: center; font-size: 16px; padding: 0; }
+  .zoom a.val { width: 56px; font-size: 13px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+  <a href="mercbave://cmd/newtab">Nueva pestaña <small>Ctrl+T</small></a>
+  <a href="mercbave://cmd/library">Biblioteca <small>Ctrl+H</small></a>
+  <a href="mercbave://cmd/privacy">Privacidad</a>
+  <hr>
+  <div class="zoom"><span>Zoom</span><div>
+    <a href="mercbave://cmd/zoomout">−</a>
+    <a class="val" id="zoom" href="mercbave://cmd/zoomreset">100%</a>
+    <a href="mercbave://cmd/zoomin">+</a>
+  </div></div>
+  <a href="mercbave://cmd/fullscreen">Pantalla completa <small>F11</small></a>
+  <hr>
+  <a href="mercbave://cmd/settings">Ajustes y personalización</a>
+  <a href="mercbave://cmd/about">Acerca de MercBave</a>
+<script>
+  window.mbm = { set(z) { document.getElementById('zoom').textContent = Math.round(z * 100) + '%'; },
+                 look(css) { let s = document.getElementById('look'); if (!s) { s = document.createElement('style'); s.id = 'look'; document.head.append(s); } s.textContent = css; } };
+</script>
+</body>
+</html>

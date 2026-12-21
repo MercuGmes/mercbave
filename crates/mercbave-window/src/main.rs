@@ -14,7 +14,7 @@ use std::rc::{Rc, Weak};
 
 use euclid::default::{Point2D, Rect, Size2D};
 use euclid::Scale;
-use mercbave_core::{Bookmarks, History, resolve_input, Decision, PrivacyEngine, ResourceKind, SearchEngine};
+use mercbave_core::{Bookmarks, History, Settings, ACCENTS, resolve_input, Decision, PrivacyEngine, ResourceKind, SearchEngine};
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde_json::json;
 use servo::{
@@ -35,9 +35,12 @@ use winit::window::{Window, WindowId};
 
 /// Height of the browser UI strip, in CSS pixels. Must match `ui/chrome.html`.
 const CHROME_CSS_PX: f32 = 88.0;
+const MENU_W: f32 = 264.0;
+const MENU_H: f32 = 300.0;
 
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
 const INTERNAL_HTML: &str = include_str!("../ui/internal.html");
+const MENU_HTML: &str = include_str!("../ui/menu.html");
 const NEWTAB_HTML: &str = include_str!("../ui/newtab.html");
 
 fn data_url(html: &str) -> Url {
@@ -57,6 +60,47 @@ fn data_dir() -> std::path::PathBuf {
 
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn look_css(s: &Settings, chrome: bool) -> String {
+    let (ad, al) = s.accent_colors();
+    let (dark, light) = if chrome {
+        (
+            format!("--strip:#0d0e10;--surface:#1a1b1e;--surface-hover:#26272c;--field:#111214;--line:#2a2b30;--text:#ebe9e4;--muted:#85847f;--faint:#5b5a56;--accent:{ad};--accent-ink:#11140a;--danger:#ff7a66"),
+            format!("--strip:#dedcd5;--surface:#f6f5f1;--surface-hover:#e9e7e0;--field:#eceae3;--line:#d3d1c9;--text:#1c1c1a;--muted:#6d6c66;--faint:#a09f98;--accent:{al};--accent-ink:#f6f9e8;--danger:#c2412d"),
+        )
+    } else {
+        (
+            format!("--bg:#141517;--field:#1c1d21;--line:#2c2d32;--text:#ebe9e4;--muted:#85847f;--accent:{ad}"),
+            format!("--bg:#f2f1ec;--field:#fbfaf7;--line:#d6d4cb;--text:#1c1c1a;--muted:#6d6c66;--accent:{al}"),
+        )
+    };
+    match s.theme.as_str() {
+        "dark" => format!(":root{{color-scheme:dark;{dark}}}"),
+        "light" => format!(":root{{color-scheme:light;{light}}}"),
+        _ => format!(":root{{{dark}}}@media (prefers-color-scheme: light){{:root{{{light}}}}}"),
+    }
+}
+
+fn favicon_uri(wv: &WebView) -> Option<String> {
+    use base64::Engine as _;
+    let f = wv.favicon()?;
+    let (w, h) = (f.width, f.height);
+    let d = f.data();
+    let px = (w as usize) * (h as usize);
+    let rgba: Vec<u8> = match format!("{:?}", f.format).as_str() {
+        "RGBA8" if d.len() >= px * 4 => d[..px * 4].to_vec(),
+        "BGRA8" if d.len() >= px * 4 => d[..px * 4].chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(),
+        "RGB8" if d.len() >= px * 3 => d[..px * 3].chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        "K8" if d.len() >= px => d[..px].iter().flat_map(|&v| [v, v, v, 255]).collect(),
+        "KA8" if d.len() >= px * 2 => d[..px * 2].chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        _ => return None,
+    };
+    let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(w, h, rgba)?)
+        .resize(32, 32, image::imageops::FilterType::Triangle);
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
 }
 
 const DEFAULT_FILTERS: &str = include_str!("../filters/default.txt");
@@ -92,6 +136,8 @@ struct Tab {
     loading: bool,
     blocked: u64,
     blocked_urls: std::collections::HashSet<String>,
+    icon: Option<String>,
+    internal: bool,
     can_back: bool,
     can_forward: bool,
 }
@@ -112,6 +158,13 @@ struct AppState {
     mods: Cell<ModifiersState>,
     keys_to_chrome: Cell<bool>,
     zoom: Cell<f32>,
+    settings: RefCell<Settings>,
+    menu: RefCell<Option<WebView>>,
+    menu_ctx: RefCell<Option<Rc<OffscreenRenderingContext>>>,
+    menu_open: Cell<bool>,
+    menu_ready: Cell<bool>,
+    menu_hover: Cell<bool>,
+    swallow_release: Cell<bool>,
     history: RefCell<History>,
     bookmarks: RefCell<Bookmarks>,
     me: RefCell<Weak<AppState>>,
@@ -150,7 +203,10 @@ impl AppState {
         self.chrome.borrow().clone()
     }
     fn is_chrome(&self, wv: &WebView) -> bool {
-        self.chrome.borrow().as_ref().is_some_and(|c| c.id() == wv.id())
+        self.chrome.borrow().as_ref().is_some_and(|c| c.id() == wv.id()) || self.is_menu(wv)
+    }
+    fn is_menu(&self, wv: &WebView) -> bool {
+        self.menu.borrow().as_ref().is_some_and(|c| c.id() == wv.id())
     }
     fn active_webview(&self) -> Option<WebView> {
         self.tabs.borrow().get(self.active.get()).map(|t| t.webview.clone())
@@ -169,7 +225,7 @@ impl AppState {
         let state = json!({
             "tabs": tabs.iter().enumerate().map(|(i, t)| json!({
                 "id": t.id, "title": t.title, "url": shown_url(&t.url),
-                "active": i == self.active.get(), "loading": t.loading,
+                "active": i == self.active.get(), "loading": t.loading, "icon": t.icon,
             })).collect::<Vec<_>>(),
             "url": shown_url(&cur.url),
             "canBack": cur.can_back, "canForward": cur.can_forward,
@@ -189,11 +245,183 @@ impl AppState {
                 format!("<a href=\"{}\"><b>{}</b><i>{}</i></a>", html_escape(u), html_escape(&label.chars().take(1).collect::<String>().to_uppercase()), html_escape(label))
             })
             .collect();
-        NEWTAB_HTML.replace("<!--MARKS-->", &marks)
+        let s = self.settings.borrow();
+        let action = if s.search == "brave" { "https://search.brave.com/search" } else { "https://duckduckgo.com/" };
+        NEWTAB_HTML
+            .replace("<!--MARKS-->", &marks)
+            .replace("<!--LOOK-->", &format!("<style>{}</style>", look_css(&s, false)))
+            .replace("https://duckduckgo.com/", action)
     }
 
     fn internal_page(&self, title: &str, body: &str) -> Url {
-        data_url(&INTERNAL_HTML.replace("<!--TITLE-->", &html_escape(title)).replace("<!--BODY-->", body))
+        data_url(
+            &INTERNAL_HTML
+                .replace("<!--TITLE-->", &html_escape(title))
+                .replace("<!--LOOK-->", &format!("<style>{}</style>", look_css(&self.settings.borrow(), false)))
+                .replace("<!--BODY-->", body),
+        )
+    }
+
+    fn open_internal(&self, url: Url) {
+        self.open_tab(Some(url));
+        if let Some(t) = self.tabs.borrow_mut().last_mut() {
+            t.internal = true;
+        }
+    }
+
+    fn settings_page(&self) -> Url {
+        let s = self.settings.borrow();
+        let chip = |key: &str, val: &str, label: &str, cur: &str| {
+            format!("<a class=\"chip{}\" href=\"mercbave://set/{key}/{val}\">{label}</a>", if cur == val { " on" } else { "" })
+        };
+        let onoff = |key: &str, on: bool| {
+            let cur = if on { "on" } else { "off" };
+            format!("{}{}", chip(key, "on", "Activado", cur), chip(key, "off", "Desactivado", cur))
+        };
+        let swatches: String = ACCENTS
+            .iter()
+            .map(|(n, d, _)| {
+                format!("<a class=\"sw{}\" title=\"{n}\" style=\"background:{d}\" href=\"mercbave://set/accent/{n}\"></a>", if s.accent == *n { " on" } else { "" })
+            })
+            .collect();
+        let body = format!(
+            "<h1>Ajustes</h1><p class=\"sub\">Los cambios se aplican al momento y se guardan en este equipo.</p>\
+             <h2>Buscador</h2><div class=\"chips\">{}{}</div>\
+             <h2>Apariencia</h2><div class=\"chips\">{}{}{}</div><div class=\"chips sws\">{swatches}</div>\
+             <h2>Privacidad</h2><p class=\"lbl\">Bloquear rastreadores y anuncios</p><div class=\"chips\">{}</div>\
+             <p class=\"lbl\">Subir http a https automáticamente</p><div class=\"chips\">{}</div>\
+             <h2>Datos</h2><div class=\"chips\"><a class=\"chip\" href=\"mercbave://clear/history\">Borrar historial</a><a class=\"chip\" href=\"mercbave://clear/bookmarks\">Borrar marcadores</a></div>",
+            chip("search", "duckduckgo", "DuckDuckGo", &s.search),
+            chip("search", "brave", "Brave Search", &s.search),
+            chip("theme", "auto", "Automático", &s.theme),
+            chip("theme", "dark", "Oscuro", &s.theme),
+            chip("theme", "light", "Claro", &s.theme),
+            onoff("blocker", s.blocker),
+            onoff("https", s.https),
+        );
+        drop(s);
+        self.internal_page("Ajustes", &body)
+    }
+
+    fn open_settings(&self) {
+        self.open_internal(self.settings_page());
+    }
+
+    fn open_about(&self) {
+        let body = format!(
+            "<h1>MercBave</h1><p class=\"sub\">Versión {}</p>\
+             <div class=\"row\"><b>Motor</b><i>Servo, bajo licencia MPL-2.0 (servo.org)</i></div>\
+             <div class=\"row\"><b>Bloqueador</b><i>Propio, escrito en Rust</i></div>\
+             <div class=\"row\"><b>Datos</b><i>Se guardan solo en este equipo</i></div>",
+            env!("CARGO_PKG_VERSION")
+        );
+        self.open_internal(self.internal_page("Acerca de MercBave", &body));
+    }
+
+    fn handle_internal(&self, wv: &WebView, url: &Url) {
+        let host = url.host_str().unwrap_or("");
+        let mut parts = url.path().trim_start_matches('/').split('/');
+        let (a, b) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        match host {
+            "set" => {
+                let ok = self.settings.borrow_mut().apply(a, b);
+                if ok {
+                    let _ = self.settings.borrow().save(&data_dir().join("settings.json"));
+                    self.apply_look();
+                    wv.load(self.settings_page());
+                }
+            }
+            "clear" => {
+                match a {
+                    "history" => {
+                        let mut h = self.history.borrow_mut();
+                        h.clear();
+                        let _ = h.save(&data_dir().join("history.json"));
+                    }
+                    "bookmarks" => {
+                        let mut bm = self.bookmarks.borrow_mut();
+                        *bm = Bookmarks::default();
+                        let _ = bm.save(&data_dir().join("bookmarks.json"));
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_look(&self) {
+        let css = look_css(&self.settings.borrow(), true);
+        let js = format!("window.mb&&window.mb.look({})", serde_json::to_string(&css).unwrap());
+        if self.chrome_ready.get() {
+            if let Some(c) = self.chrome() {
+                c.evaluate_javascript(js.clone(), |_| {});
+            }
+        }
+        if self.menu_ready.get() {
+            if let Some(m) = self.menu.borrow().as_ref() {
+                m.evaluate_javascript(format!("window.mbm&&window.mbm.look({})", serde_json::to_string(&css).unwrap()), |_| {});
+            }
+        }
+    }
+
+    fn menu_rect(&self) -> (f32, f32, f32, f32) {
+        let sc = self.scale();
+        let w = self.window.inner_size().width as f32;
+        (w - (MENU_W + 10.0) * sc, (CHROME_CSS_PX - 6.0) * sc, MENU_W * sc, MENU_H * sc)
+    }
+
+    fn menu_hit(&self, p: DevicePoint) -> Option<DevicePoint> {
+        if !self.menu_open.get() {
+            return None;
+        }
+        let (x, y, w, h) = self.menu_rect();
+        (p.x >= x && p.x < x + w && p.y >= y && p.y < y + h).then(|| DevicePoint::new(p.x - x, p.y - y))
+    }
+
+    fn toggle_menu(&self) {
+        if self.menu_open.get() {
+            self.close_menu();
+            return;
+        }
+        if self.menu.borrow().is_none() {
+            let me = self.me.borrow().upgrade().expect("app state alive");
+            let (_, _, w, h) = self.menu_rect();
+            let ctx = Rc::new(self.window_ctx.offscreen_context(winit::dpi::PhysicalSize::new(w as u32, h as u32)));
+            let wv = WebViewBuilder::new(&self.servo, ctx.clone())
+                .url(data_url(MENU_HTML))
+                .hidpi_scale_factor(Scale::new(self.scale()))
+                .delegate(me)
+                .build();
+            self.menu_ctx.borrow_mut().replace(ctx);
+            *self.menu.borrow_mut() = Some(wv);
+        }
+        if let Some(m) = self.menu.borrow().as_ref() {
+            m.show();
+        }
+        self.menu_open.set(true);
+        self.apply_look();
+        self.menu_zoom();
+        self.window.request_redraw();
+    }
+
+    fn close_menu(&self) {
+        if !self.menu_open.get() {
+            return;
+        }
+        self.menu_open.set(false);
+        if let Some(m) = self.menu.borrow().as_ref() {
+            m.hide();
+        }
+        self.window.request_redraw();
+    }
+
+    fn menu_zoom(&self) {
+        if self.menu_ready.get() {
+            if let Some(m) = self.menu.borrow().as_ref() {
+                m.evaluate_javascript(format!("window.mbm&&window.mbm.set({})", self.zoom.get()), |_| {});
+            }
+        }
     }
 
     fn open_library(&self) {
@@ -215,7 +443,7 @@ impl AppState {
             "<h1>Biblioteca</h1><p class=\"sub\">Tus marcadores y lo que más visitas. Todo se guarda solo en este equipo.</p>\
              <input id=\"q\" placeholder=\"Filtrar\" autocomplete=\"off\"><h2>Marcadores</h2>{marks}<h2>Historial</h2>{hist}"
         );
-        self.open_tab(Some(self.internal_page("Biblioteca", &body)));
+        self.open_internal(self.internal_page("Biblioteca", &body));
     }
 
     fn open_privacy(&self) {
@@ -241,7 +469,7 @@ impl AppState {
              <h2>Protecciones activas</h2><div class=\"row\"><b>Bloqueo de rastreadores y anuncios</b><i>Filtros propios, sin enviar nada a terceros</i></div>\
              <div class=\"row\"><b>HTTPS por defecto</b><i>Las direcciones http se suben a https</i></div>"
         );
-        self.open_tab(Some(self.internal_page("Privacidad", &body)));
+        self.open_internal(self.internal_page("Privacidad", &body));
     }
 
     fn toggle_bookmark(&self) {
@@ -269,6 +497,7 @@ impl AppState {
         for t in self.tabs.borrow().iter() {
             t.webview.set_page_zoom(z);
         }
+        self.menu_zoom();
     }
 
     fn update_window_title(&self) {
@@ -311,6 +540,8 @@ impl AppState {
             loading: true,
             blocked: 0,
             blocked_urls: Default::default(),
+            icon: None,
+            internal: false,
             can_back: false,
             can_forward: false,
         });
@@ -363,10 +594,11 @@ impl AppState {
     }
 
     fn navigate_input(&self, input: &str) {
-        let Some(resolved) = resolve_input(input, &SearchEngine::DUCKDUCKGO) else { return };
+        let engine = self.settings.borrow().engine();
+        let Some(resolved) = resolve_input(input, &engine) else { return };
         let target = resolved.url().clone();
         let target = match self.privacy.borrow_mut().check(&target, &target, ResourceKind::Document) {
-            Decision::UpgradeToHttps(u) => u,
+            Decision::UpgradeToHttps(u) if self.settings.borrow().https => u,
             _ => target,
         };
         if let Some(wv) = self.active_webview() {
@@ -416,8 +648,20 @@ impl AppState {
                 }
             }
             ("go", Some(v)) => self.navigate_input(&v),
-            ("newtab", _) => self.open_tab(None),
-            ("menu", _) => self.open_library(),
+            ("newtab", _) => { self.close_menu(); self.open_tab(None) }
+            ("menu", _) => self.toggle_menu(),
+            ("library", _) => { self.close_menu(); self.open_library() }
+            ("privacy", _) => { self.close_menu(); self.open_privacy() }
+            ("settings", _) => { self.close_menu(); self.open_settings() }
+            ("about", _) => { self.close_menu(); self.open_about() }
+            ("zoomin", _) => self.set_zoom(self.zoom.get() + 0.1),
+            ("zoomout", _) => self.set_zoom(self.zoom.get() - 0.1),
+            ("zoomreset", _) => self.set_zoom(1.0),
+            ("fullscreen", _) => {
+                self.close_menu();
+                let on = self.window.fullscreen().is_none();
+                self.window.set_fullscreen(on.then(|| winit::window::Fullscreen::Borderless(None)));
+            }
             ("shield", _) => self.open_privacy(),
             ("close", Some(v)) => {
                 if let Ok(id) = v.parse() {
@@ -450,6 +694,15 @@ impl AppState {
         }
         if let Some(blit) = self.content_ctx.render_to_parent_callback() {
             blit(&gl, Rect::new(Point2D::new(0, 0), Size2D::new(w, h - ch)));
+        }
+        if self.menu_open.get() {
+            if let (Some(m), Some(ctx)) = (self.menu.borrow().as_ref(), self.menu_ctx.borrow().as_ref()) {
+                m.paint();
+                let (x, y, mw, mh) = self.menu_rect();
+                if let Some(blit) = ctx.render_to_parent_callback() {
+                    blit(&gl, Rect::new(Point2D::new(x as i32, h - y as i32 - mh as i32), Size2D::new(mw as i32, mh as i32)));
+                }
+            }
         }
         self.window_ctx.present();
     }
@@ -501,8 +754,15 @@ impl WebViewDelegate for AppState {
         }
     }
 
+    fn notify_favicon_changed(&self, wv: WebView) {
+        let icon = favicon_uri(&wv);
+        if self.with_tab(&wv, |t| t.icon = icon).is_some() {
+            self.push_state();
+        }
+    }
+
     fn notify_url_changed(&self, wv: WebView, url: Url) {
-        if self.with_tab(&wv, |t| t.url = url.to_string()).is_some() {
+        if self.with_tab(&wv, |t| { t.url = url.to_string(); t.internal = t.internal && url.scheme() == "data"; t.icon = None; }).is_some() {
             self.push_state();
         }
     }
@@ -517,8 +777,15 @@ impl WebViewDelegate for AppState {
     fn notify_load_status_changed(&self, wv: WebView, status: LoadStatus) {
         if self.is_chrome(&wv) {
             if matches!(status, LoadStatus::Complete) {
-                self.chrome_ready.set(true);
-                self.push_state();
+                if self.is_menu(&wv) {
+                    self.menu_ready.set(true);
+                    self.apply_look();
+                    self.menu_zoom();
+                } else {
+                    self.chrome_ready.set(true);
+                    self.apply_look();
+                    self.push_state();
+                }
             }
             return;
         }
@@ -560,8 +827,17 @@ impl WebViewDelegate for AppState {
             }
             return;
         }
+        if req.url.scheme() == "mercbave" {
+            let trusted = self.tabs.borrow().iter().any(|t| t.webview.id() == wv.id() && t.internal);
+            let url = req.url.clone();
+            req.deny();
+            if trusted {
+                self.handle_internal(&wv, &url);
+            }
+            return;
+        }
         // HTTPS-by-default for links and redirects too.
-        if req.url.scheme() == "http" {
+        if req.url.scheme() == "http" && self.settings.borrow().https {
             let url = req.url.clone();
             if let Decision::UpgradeToHttps(secure) = self.privacy.borrow_mut().check(&url, &url, ResourceKind::Document) {
                 req.deny();
@@ -587,7 +863,7 @@ impl WebViewDelegate for AppState {
         let url = req.url.clone().into_url();
         let source = wv.url().unwrap_or_else(|| url.clone());
         let kind = kind_of(&format!("{:?}", req.destination));
-        let decision = self.privacy.borrow_mut().check(&url, &source, kind);
+        let decision = if self.settings.borrow().blocker { self.privacy.borrow_mut().check(&url, &source, kind) } else { Decision::Allow };
         if decision == Decision::Block {
             load.intercept(WebResourceResponse::new(url.clone())).cancel();
             self.with_tab(&wv, |t| { if t.blocked_urls.insert(url.to_string()) { t.blocked += 1; } });
@@ -655,6 +931,13 @@ impl ApplicationHandler<WakerEvent> for App {
             mods: Cell::new(ModifiersState::empty()),
             keys_to_chrome: Cell::new(false),
             zoom: Cell::new(1.0),
+            settings: RefCell::new(Settings::load(&data_dir().join("settings.json")).unwrap_or_default()),
+            menu: RefCell::new(None),
+            menu_ctx: RefCell::new(None),
+            menu_open: Cell::new(false),
+            menu_ready: Cell::new(false),
+            menu_hover: Cell::new(false),
+            swallow_release: Cell::new(false),
             history: RefCell::new(History::load(&data_dir().join("history.json")).unwrap_or_default()),
             bookmarks: RefCell::new(Bookmarks::load(&data_dir().join("bookmarks.json")).unwrap_or_default()),
             me: RefCell::new(Weak::new()),
@@ -670,7 +953,7 @@ impl ApplicationHandler<WakerEvent> for App {
 
         // HTTPS-by-default also applies to the first page.
         let first = start.take().map(|u| match state.privacy.borrow_mut().check(&u, &u, ResourceKind::Document) {
-            Decision::UpgradeToHttps(s) => s,
+            Decision::UpgradeToHttps(s) if state.settings.borrow().https => s,
             _ => u,
         });
         state.open_tab(first);
@@ -698,10 +981,36 @@ impl ApplicationHandler<WakerEvent> for App {
             WindowEvent::CursorMoved { position: PhysicalPosition { x, y }, .. } => {
                 let p = DevicePoint::new(x as f32, y as f32);
                 state.cursor.set(p);
+                if let Some(l) = state.menu_hit(p) {
+                    if let Some(m) = state.menu.borrow().as_ref() {
+                        m.notify_input_event(InputEvent::MouseMove(MouseMoveEvent::new(l.into())));
+                    }
+                    state.menu_hover.set(true);
+                    return;
+                } else if state.menu_hover.replace(false) {
+                    if let Some(m) = state.menu.borrow().as_ref() {
+                        m.notify_input_event(InputEvent::MouseMove(MouseMoveEvent::new(DevicePoint::new(-100.0, -100.0).into())));
+                    }
+                }
                 let (chrome, local) = state.route(p);
                 state.send_input(chrome, InputEvent::MouseMove(MouseMoveEvent::new(local.into())));
             }
             WindowEvent::MouseInput { state: st, button, .. } => {
+                if st == ElementState::Released && state.swallow_release.replace(false) {
+                    return;
+                }
+                if state.menu_open.get() {
+                    let action = if st == ElementState::Pressed { MouseButtonAction::Down } else { MouseButtonAction::Up };
+                    if let Some(l) = state.menu_hit(state.cursor.get()) {
+                        if let Some(m) = state.menu.borrow().as_ref() {
+                            m.notify_input_event(InputEvent::MouseButton(MouseButtonEvent::new(action, MouseButton::Primary, l.into())));
+                        }
+                    } else if st == ElementState::Pressed {
+                        state.close_menu();
+                        state.swallow_release.set(true);
+                    }
+                    return;
+                }
                 let (chrome, local) = state.route(state.cursor.get());
                 if st == ElementState::Pressed {
                     if chrome {
@@ -722,6 +1031,9 @@ impl ApplicationHandler<WakerEvent> for App {
                 state.send_input(chrome, InputEvent::MouseButton(MouseButtonEvent::new(action, button, local.into())));
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if state.menu_hit(state.cursor.get()).is_some() {
+                    return;
+                }
                 let (chrome, local) = state.route(state.cursor.get());
                 let (dx, dy, mode) = match delta {
                     MouseScrollDelta::LineDelta(dx, dy) => ((dx * 76.0) as f64, (dy * 76.0) as f64, WheelMode::DeltaLine),
@@ -755,6 +1067,10 @@ impl ApplicationHandler<WakerEvent> for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 let pressed = event.state == ElementState::Pressed;
                 let mods = state.mods.get();
+                if pressed && state.menu_open.get() && event.logical_key == WKey::Named(WNamed::Escape) {
+                    state.close_menu();
+                    return;
+                }
                 if pressed && handle_shortcut(state, &event.logical_key, mods) {
                     return;
                 }

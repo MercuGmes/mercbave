@@ -14,3 +14,7 @@ cargo build --release -p mercbave-window
   Resultado: `target\release\mercbave-window.exe`. Cargo retoma lo ya compilado.
 - Pendiente: Android (solo se instaló el trabajo previo a medias, sin SDK/NDK), iOS descartado por ahora,
   probar `target=_blank`, CI en GitHub, firmar el exe.
+
+## Compilar rápido
+- Pruebas diarias: `cargo build --profile fast -p mercbave-window` (la primera vez tarda; luego 1 a 3 min). Salida: `target\fast\mercbave-window.exe`.
+- Entrega final: `cargo build --release -p mercbave-window` (LTO completo, lento).

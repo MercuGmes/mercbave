@@ -23,7 +23,16 @@
   .empty { color: var(--muted); padding: 9px 12px; }
   .big { font-size: 54px; font-weight: 650; letter-spacing: -0.03em; color: var(--accent); line-height: 1; }
   .hidden { display: none; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { padding: 10px 16px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--text); text-decoration: none; }
+  .chip:hover { border-color: var(--muted); }
+  .chip.on { border-color: var(--accent); color: var(--accent); }
+  .sw { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--bg); outline: 1px solid var(--line); display: block; }
+  .sw.on { outline: 2px solid var(--text); }
+  .sws { gap: 12px; margin-top: 4px; }
+  .lbl { color: var(--muted); font-size: 13.5px; margin: 14px 0 8px; }
 </style>
+<!--LOOK-->
 </head>
 <body>
 <main>

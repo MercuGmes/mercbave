@@ -13,3 +13,13 @@ license = "MIT"
 lto = true
 codegen-units = 1
 strip = true
+
+# Para probar cambios: `cargo build --profile fast -p mercbave-window`.
+# Casi tan rápido como release, pero recompila en minutos en vez de decenas de minutos.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+opt-level = 2

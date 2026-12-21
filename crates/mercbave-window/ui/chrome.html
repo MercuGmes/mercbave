@@ -67,6 +67,7 @@
     display: grid; place-items: center; font-size: 10px; font-weight: 700; letter-spacing: 0;
     color: var(--mark-ink, #fff); background: var(--mark, var(--faint));
   }
+  .tab.loading .mark img { display: none; }
   .tab.loading .mark { background: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; font-size: 0; animation: spin .7s linear infinite; }
   .tab .close { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; opacity: 0; color: var(--muted); }
   .tab:hover .close, .tab.active .close { opacity: 1; }
@@ -212,10 +213,20 @@
       const host = hostOf(t.url);
       const mark = document.createElement('span');
       mark.className = 'mark';
-      if (host) {
+      if (t.icon) {
+        const im = document.createElement('img');
+        im.src = t.icon; im.alt = ''; im.draggable = false;
+        im.style.cssText = 'width:16px;height:16px;border-radius:4px;display:block';
+        mark.style.background = 'none';
+        mark.append(im);
+      } else if (host) {
         const h = hue(host);
         mark.style.setProperty('--mark', `hsl(${h} 38% 38%)`);
         mark.textContent = host[0].toUpperCase();
+      } else {
+        mark.style.setProperty('--mark', 'var(--accent)');
+        mark.style.setProperty('--mark-ink', 'var(--accent-ink)');
+        mark.textContent = 'M';
       }
       const title = document.createElement('span');
       title.className = 'title';
@@ -277,7 +288,17 @@
   const render = () => { renderTabs(); renderAddress(); renderChrome(); };
 
   // Host -> page
-  window.mb = { update(s) { Object.assign(state, s); render(); }, focusAddress() { $('omni').focus(); } };
+  window.mb = {
+    update(s) { Object.assign(state, s); render(); },
+    focusAddress() { $('omni').focus(); },
+    look(css) {
+      let st = document.getElementById('look');
+      if (!st) { st = document.createElement('style'); st.id = 'look'; document.head.append(st); }
+      st.textContent = css;
+      document.querySelectorAll('.ico').forEach(e => { delete e.dataset.k; });
+      render();
+    },
+  };
 
   // Page -> host
   $('back').addEventListener('click', () => send('back'));

@@ -3283,6 +3283,7 @@ dependencies = [
 name = "mercbave-window"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "euclid",
  "image",
  "mercbave-core",
