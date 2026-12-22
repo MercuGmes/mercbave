@@ -59,6 +59,10 @@ Pruebas del núcleo: `cargo test`.
 - Aislamiento por procesos con sandbox (Servo aún no lo soporta en Windows).
 - Linux, macOS y Android.
 
+## Firma
+
+Las versiones publicadas para Windows se firman con el certificado que SignPath Foundation ofrece a proyectos libres. La política y los pasos están en [docs/FIRMA.md](docs/FIRMA.md).
+
 ## Licencia
 
 MIT para el código de MercBave. Servo se distribuye bajo MPL-2.0; ver [NOTICE](NOTICE).

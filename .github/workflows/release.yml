@@ -27,6 +27,33 @@ jobs:
         run: choco install -y nasm cmake ninja llvm
       - run: cargo build --release -p mercbave-window
       - uses: actions/upload-artifact@v4
+        id: subida
         with:
           name: mercbave-${{ matrix.name }}
           path: target/release/mercbave-window${{ matrix.ext }}
+    outputs:
+      artifact-id: ${{ steps.subida.outputs.artifact-id }}
+
+  firmar-windows:
+    # Solo corre si el repositorio tiene configurado SignPath (ver docs/FIRMA.md).
+    if: vars.SIGNPATH_ORGANIZATION_ID != ''
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      actions: read
+    steps:
+      - uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: mercbave
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: firmado
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mercbave-windows-firmado
+          path: firmado
