@@ -8,3 +8,5 @@ target/
 dist/
 docs/ESTADO.md
 dist/*.cer
+release.err
+release.log
