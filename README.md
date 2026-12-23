@@ -18,11 +18,20 @@
 > **Estado: experimental.** Sirve para probar y desarrollar. No lo uses para banca ni para
 > sitios críticos (ver [SECURITY.md](SECURITY.md)).
 
-## Por qué
+## Por qué Rust
 
-Casi todos los navegadores actuales comparten motor. MercBave prueba otra ruta:
-[Servo](https://servo.org), un motor web escrito en Rust, con una interfaz pequeña y un
-bloqueador hecho desde cero. No hay cuentas, sincronización ni telemetría.
+MercBave está escrito en Rust sobre todo por su **rapidez**: se compila a código nativo y no
+tiene recolector de basura, así que no hay pausas mientras navegas. Además:
+
+- **Memoria segura:** el compilador evita clases enteras de fallos (accesos a memoria ya
+  liberada, desbordamientos) que en un navegador suelen acabar en vulnerabilidades. El código
+  propio de MercBave no usa `unsafe`.
+- **Concurrencia sin sustos:** repartir trabajo entre hilos es mucho más seguro, y
+  [Servo](https://servo.org), el motor, está diseñado alrededor de eso.
+- **Un solo ejecutable:** sin máquinas virtuales ni entornos que instalar aparte.
+
+Casi todos los navegadores actuales comparten motor. MercBave prueba otra ruta: Servo, una
+interfaz pequeña y un bloqueador hecho desde cero. No hay cuentas, sincronización ni telemetría.
 
 ## Capturas
 
