@@ -18,6 +18,11 @@
 > **Estado: experimental.** Sirve para probar y desarrollar. No lo uses para banca ni para
 > sitios críticos (ver [SECURITY.md](SECURITY.md)).
 
+## Descargar
+
+**[MercBave 0.1.0 para Windows](https://github.com/MercuGmes/mercbave/releases/tag/v0.1.0)** (64 bits,
+sin instalación). Es una versión preliminar sin firma de confianza, así que Windows SmartScreen avisará.
+
 ## Por qué Rust
 
 MercBave está escrito en Rust sobre todo por su **rapidez**: se compila a código nativo y no
