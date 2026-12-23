@@ -96,10 +96,15 @@ Las pruebas del núcleo corren con `cargo test`.
 - [ ] Versiones firmadas para descargar
 - [ ] Linux, macOS y Android
 
-## Firma
+## Code signing policy
 
-El repositorio está preparado para firmar las versiones de Windows con SignPath Foundation.
-Todavía no hay versiones firmadas publicadas. Ver [docs/FIRMA.md](docs/FIRMA.md).
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Authors, reviewers and approvers: [@MercuGmes](https://github.com/MercuGmes)
+- Privacy policy: [PRIVACY.md](PRIVACY.md)
+
+Todavía no hay versiones firmadas publicadas; la solicitud está pendiente. Detalles en [docs/FIRMA.md](docs/FIRMA.md).
 
 ## Licencia
 
