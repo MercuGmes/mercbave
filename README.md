@@ -1,68 +1,106 @@
+<div align="center">
+
+<img src="crates/mercbave-window/assets/icon.png" width="96" alt="Icono de MercBave">
+
 # MercBave
 
-Navegador de escritorio escrito en Rust, con bloqueo de rastreadores y HTTPS por defecto.
-Usa [Servo](https://servo.org) como motor en lugar de Chromium y un bloqueador propio.
+**Un navegador de escritorio escrito en Rust, sobre Servo, con bloqueador propio.**
 
-![MercBave](docs/screenshot.png)
+[![ci](https://github.com/MercuGmes/mercbave/actions/workflows/ci.yml/badge.svg)](https://github.com/MercuGmes/mercbave/actions/workflows/ci.yml)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green.svg)](LICENSE)
+![Rust](https://img.shields.io/badge/Rust-2021-orange.svg)
+![Plataforma](https://img.shields.io/badge/plataforma-Windows-blue.svg)
 
-> Estado: experimental. Sirve para probar y desarrollar; no lo uses para banca ni para
+<img src="docs/img/menu.png" width="840" alt="MercBave con el menú abierto sobre rust-lang.org">
+
+</div>
+
+> **Estado: experimental.** Sirve para probar y desarrollar. No lo uses para banca ni para
 > sitios críticos (ver [SECURITY.md](SECURITY.md)).
+
+## Por qué
+
+Casi todos los navegadores actuales comparten motor. MercBave prueba otra ruta:
+[Servo](https://servo.org), un motor web escrito en Rust, con una interfaz pequeña y un
+bloqueador hecho desde cero. No hay cuentas, sincronización ni telemetría.
+
+## Capturas
+
+| Tema claro | Tema oscuro |
+|---|---|
+| ![Nueva pestaña en claro](docs/img/inicio-claro.png) | ![Nueva pestaña en oscuro](docs/img/inicio-oscuro.png) |
+| **Navegando** | **Ajustes y personalización** |
+| ![rust-lang.org en MercBave](docs/img/pagina.png) | ![Página de ajustes](docs/img/ajustes.png) |
 
 ## Qué incluye
 
-- Pestañas, barra de direcciones, marcadores, historial y favicons.
-- Bloqueador de rastreadores y anuncios propio, con listas en sintaxis Adblock.
-- HTTPS por defecto.
-- Ajustes: buscador, tema claro/oscuro, color de acento.
-- Todo se guarda solo en el equipo, en `%APPDATA%\MercBave`.
+- **Bloqueador propio** de anuncios y rastreadores, compatible con la sintaxis Adblock, con contador por pestaña.
+- **HTTPS por defecto:** las direcciones `http` se suben a `https`.
+- **Personalización:** tema claro, oscuro o automático, cinco colores de acento y buscador (DuckDuckGo o Brave Search).
+- **Lo básico bien hecho:** pestañas, marcadores, historial, favicons, zoom y pantalla completa.
+- **Aislamiento por procesos opcional:** si una pestaña falla, no tira el navegador. En Windows no incluye sandbox.
+- **Datos locales:** todo se guarda en `%APPDATA%\MercBave`.
 
 ## Atajos
 
 | Atajo | Acción |
 |---|---|
-| Ctrl+T / Ctrl+W | Nueva pestaña / cerrar |
-| Ctrl+Tab, Ctrl+1..9 | Cambiar de pestaña |
-| Ctrl+L, F6 | Barra de direcciones |
-| Ctrl+D | Guardar marcador |
-| Ctrl+H | Biblioteca |
-| Ctrl++, Ctrl+-, Ctrl+0 | Zoom |
-| Alt+Izq / Alt+Der | Atrás / adelante |
-| F5, Ctrl+R | Recargar |
-| F11 | Pantalla completa |
+| `Ctrl+T` / `Ctrl+W` | Nueva pestaña / cerrar |
+| `Ctrl+Tab`, `Ctrl+1..9` | Cambiar de pestaña |
+| `Ctrl+L`, `F6` | Barra de direcciones |
+| `Ctrl+D` | Guardar marcador |
+| `Ctrl+H` | Biblioteca |
+| `Ctrl` `+` / `-` / `0` | Zoom |
+| `Alt+←` / `Alt+→` | Atrás / adelante |
+| `F5`, `Ctrl+R` | Recargar |
+| `F11` | Pantalla completa |
 
-## Estructura
+## Cómo está hecho
+
+```mermaid
+flowchart LR
+    UI["Interfaz<br/>HTML sobre Servo"] -->|comandos| APP["mercbave-window<br/>ventana y motor"]
+    APP --> CORE["mercbave-core<br/>pestañas, historial,<br/>ajustes y filtros"]
+    APP --> SERVO["Servo<br/>páginas web"]
+    CORE -->|bloquea o permite| SERVO
+```
 
 | Crate | Función |
 |---|---|
-| `mercbave-core` | Lógica independiente del motor: barra de direcciones, pestañas, historial, marcadores, ajustes y motor de filtros. |
+| `mercbave-core` | Lógica independiente del motor: barra de direcciones, pestañas, historial, marcadores, ajustes y filtros. |
 | `mercbave-window` | Ventana nativa con Servo. La interfaz es HTML (`crates/mercbave-window/ui`). |
 | `mercbave-desktop` | Interfaz de texto para probar el núcleo sin motor. |
 
 ## Compilar (Windows)
 
-Hace falta Rust, LLVM/clang, NASM, CMake y Ninja en el `PATH`, y `LIBCLANG_PATH` apuntando
-a la carpeta `bin` de LLVM.
+Necesitas Rust, LLVM/clang, NASM, CMake y Ninja en el `PATH`, y `LIBCLANG_PATH`
+apuntando a la carpeta `bin` de LLVM.
 
-```
+```powershell
+git clone https://github.com/MercuGmes/mercbave
+cd mercbave
 cargo run --profile fast -p mercbave-window -- example.com
 ```
 
-La primera compilación de Servo tarda un buen rato. Para el binario final:
-`cargo build --release -p mercbave-window`.
+La primera compilación de Servo tarda bastante; las siguientes, pocos minutos.
+El binario final sale con `cargo build --release -p mercbave-window`.
+Las pruebas del núcleo corren con `cargo test`.
 
-Pruebas del núcleo: `cargo test`.
+## Hoja de ruta
 
-## Pendiente
-
-- Descargas.
-- Listas de filtros grandes (EasyList) cargadas desde la interfaz.
-- Aislamiento por procesos con sandbox (Servo aún no lo soporta en Windows).
-- Linux, macOS y Android.
+- [x] Pestañas, marcadores, historial y ajustes
+- [x] Bloqueador propio y HTTPS por defecto
+- [ ] Descargas
+- [ ] Listas de filtros grandes (EasyList) desde la interfaz
+- [ ] Sandbox en Windows (Servo aún no lo soporta)
+- [ ] Versiones firmadas para descargar
+- [ ] Linux, macOS y Android
 
 ## Firma
 
-Las versiones publicadas para Windows se firman con el certificado que SignPath Foundation ofrece a proyectos libres. La política y los pasos están en [docs/FIRMA.md](docs/FIRMA.md).
+El repositorio está preparado para firmar las versiones de Windows con SignPath Foundation.
+Todavía no hay versiones firmadas publicadas. Ver [docs/FIRMA.md](docs/FIRMA.md).
 
 ## Licencia
 
-MIT para el código de MercBave. Servo se distribuye bajo MPL-2.0; ver [NOTICE](NOTICE).
+El código de MercBave es [MIT](LICENSE). Servo se distribuye bajo MPL-2.0; ver [NOTICE](NOTICE).
