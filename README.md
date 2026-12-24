@@ -20,7 +20,7 @@
 
 ## Descargar
 
-**[MercBave 0.1.0 para Windows](https://github.com/MercuGmes/mercbave/releases/tag/v0.1.0)** (64 bits,
+**[MercBave 0.2.0 para Windows](https://github.com/MercuGmes/mercbave/releases/tag/v0.2.0)** (64 bits,
 sin instalación). Es una versión preliminar sin firma de confianza, así que Windows SmartScreen avisará.
 
 ## Por qué Rust
