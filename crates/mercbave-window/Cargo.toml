@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 mercbave-core = { path = "../mercbave-core" }
+mercbave-sandbox = { path = "../mercbave-sandbox" }
 servo = "0.9"
 winit = "0.30"
 url = "2"

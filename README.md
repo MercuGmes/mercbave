@@ -4,7 +4,7 @@
 
 # MercBave
 
-**Un navegador de escritorio escrito en Rust, sobre Servo, con bloqueador propio.**
+**Un navegador de escritorio escrito en Rust, sobre Servo, con bloqueador propio y sandbox en Windows.**
 
 [![ci](https://github.com/MercuGmes/mercbave/actions/workflows/ci.yml/badge.svg)](https://github.com/MercuGmes/mercbave/actions/workflows/ci.yml)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green.svg)](LICENSE)
@@ -29,8 +29,8 @@ MercBave está escrito en Rust sobre todo por su **rapidez**: se compila a códi
 tiene recolector de basura, así que no hay pausas mientras navegas. Además:
 
 - **Memoria segura:** el compilador evita clases enteras de fallos (accesos a memoria ya
-  liberada, desbordamientos) que en un navegador suelen acabar en vulnerabilidades. El código
-  propio de MercBave no usa `unsafe`.
+  liberada, desbordamientos) que en un navegador suelen acabar en vulnerabilidades. El único
+  código propio con `unsafe` es el que habla con Windows para montar el sandbox.
 - **Concurrencia sin sustos:** repartir trabajo entre hilos es mucho más seguro, y
   [Servo](https://servo.org), el motor, está diseñado alrededor de eso.
 - **Un solo ejecutable:** sin máquinas virtuales ni entornos que instalar aparte.
@@ -52,7 +52,8 @@ interfaz pequeña y un bloqueador hecho desde cero. No hay cuentas, sincronizaci
 - **HTTPS por defecto:** las direcciones `http` se suben a `https`.
 - **Personalización:** tema claro, oscuro o automático, cinco colores de acento y buscador (DuckDuckGo o Brave Search).
 - **Lo básico bien hecho:** pestañas, marcadores, historial, favicons, zoom y pantalla completa.
-- **Aislamiento por procesos opcional:** si una pestaña falla, no tira el navegador. En Windows no incluye sandbox.
+- **Sandbox en Windows:** las páginas se ejecutan en un AppContainer, sin acceso a tus archivos
+  ni a la red, y sin poder lanzar programas. No llega al nivel de Chrome: ver [docs/SANDBOX.md](docs/SANDBOX.md).
 - **Datos locales:** todo se guarda en `%APPDATA%\MercBave`.
 
 ## Atajos
@@ -83,6 +84,7 @@ flowchart LR
 |---|---|
 | `mercbave-core` | Lógica independiente del motor: barra de direcciones, pestañas, historial, marcadores, ajustes y filtros. |
 | `mercbave-window` | Ventana nativa con Servo. La interfaz es HTML (`crates/mercbave-window/ui`). |
+| `mercbave-sandbox` | AppContainer, job object y mitigaciones para los procesos de contenido. |
 | `mercbave-desktop` | Interfaz de texto para probar el núcleo sin motor. |
 
 ## Compilar (Windows)
@@ -106,7 +108,7 @@ Las pruebas del núcleo corren con `cargo test`.
 - [x] Bloqueador propio y HTTPS por defecto
 - [ ] Descargas
 - [ ] Listas de filtros grandes (EasyList) desde la interfaz
-- [ ] Sandbox en Windows (Servo aún no lo soporta)
+- [x] Sandbox en Windows (AppContainer, ver [docs/SANDBOX.md](docs/SANDBOX.md))
 - [ ] Versiones firmadas para descargar
 - [ ] Linux, macOS y Android
 

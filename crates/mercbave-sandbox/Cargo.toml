@@ -1,0 +1,17 @@
+[package]
+name = "mercbave-sandbox"
+description = "AppContainer y job object para los procesos de contenido de MercBave (Windows)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+]

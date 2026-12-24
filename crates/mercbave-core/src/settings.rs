@@ -21,11 +21,13 @@ pub struct Settings {
     pub blocker: bool,
     pub https: bool,
     pub multiprocess: bool,
+    /// Ejecutar las páginas en un AppContainer (solo Windows).
+    pub sandbox: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { search: "duckduckgo".into(), theme: "auto".into(), accent: "lima".into(), blocker: true, https: true, multiprocess: false }
+        Self { search: "duckduckgo".into(), theme: "auto".into(), accent: "lima".into(), blocker: true, https: true, multiprocess: false, sandbox: true }
     }
 }
 
@@ -49,6 +51,7 @@ impl Settings {
             ("blocker", "on" | "off") => self.blocker = value == "on",
             ("https", "on" | "off") => self.https = value == "on",
             ("multiprocess", "on" | "off") => self.multiprocess = value == "on",
+            ("sandbox", "on" | "off") => self.sandbox = value == "on",
             _ => return false,
         }
         true
@@ -75,6 +78,8 @@ mod tests {
         assert!(s.apply("theme", "dark"));
         assert!(s.apply("accent", "rosa"));
         assert!(s.apply("blocker", "off"));
+        assert!(s.sandbox);
+        assert!(s.apply("sandbox", "off"));
         assert!(!s.apply("theme", "rojo"));
         assert!(!s.apply("nada", "on"));
         assert_eq!((s.theme.as_str(), s.accent.as_str(), s.blocker), ("dark", "rosa", false));

@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/mercbave-core", "crates/mercbave-desktop", "crates/mercbave-window"]
+members = ["crates/mercbave-core", "crates/mercbave-desktop", "crates/mercbave-sandbox", "crates/mercbave-window"]
 # The window crate pulls in Servo (huge build), so plain `cargo test` skips it.
-default-members = ["crates/mercbave-core", "crates/mercbave-desktop"]
+default-members = ["crates/mercbave-core", "crates/mercbave-desktop", "crates/mercbave-sandbox"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 
@@ -23,3 +23,13 @@ codegen-units = 16
 incremental = true
 strip = false
 opt-level = 2
+
+# Servo 0.9.0 fija SpiderMonkey 153.8. vendor/mozjs es mozjs 0.29.2 sin cambios de
+# código, con el número de versión 0.28.0 para que Servo lo acepte: trae los
+# arreglos de seguridad de Firefox ESR 153.9. Quitar cuando Servo los incluya.
+[patch.crates-io]
+mozjs = { path = "vendor/mozjs" }
+# Sandbox de Windows: ipc-channel aprende a hablar con un AppContainer y
+# servo-constellation arranca ahí los procesos de contenido (ver docs/SANDBOX.md).
+ipc-channel = { path = "vendor/ipc-channel" }
+servo-constellation = { path = "vendor/servo-constellation" }

@@ -20,7 +20,7 @@ use serde_json::json;
 use servo::{
     Code, CreateNewWebViewRequest, DevicePoint, EventLoopWaker, InputEvent, Key, KeyState, KeyboardEvent, LoadStatus, Location,
     Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NamedKey,
-    NavigationRequest, OffscreenRenderingContext, RenderingContext, Servo, ServoBuilder, WebResourceLoad,
+    NavigationRequest, OffscreenRenderingContext, RenderingContext, Servo, ServoBuilder, ServoDelegate, WebResourceLoad,
     WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
     WindowRenderingContext,
 };
@@ -107,11 +107,50 @@ const DEFAULT_FILTERS: &str = include_str!("../filters/default.txt");
 
 static MULTIPROCESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Estado del sandbox en esta sesión, para mostrarlo en Ajustes y Acerca de.
+static SANDBOX: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+
+fn sandbox_status() -> &'static str {
+    match SANDBOX.get() {
+        Some(Ok(())) => "Activo",
+        Some(Err(_)) => "No se pudo activar en este equipo",
+        None => "Desactivado",
+    }
+}
+
+/// Peticiones que no vienen de ninguna pestaña: ninguna puede leer el disco.
+struct NoLocalFiles;
+
+impl ServoDelegate for NoLocalFiles {
+    fn load_web_resource(&self, load: WebResourceLoad) {
+        if load.request().url.scheme() == "file" {
+            let url = load.request().url.clone().into_url();
+            load.intercept(WebResourceResponse::new(url)).cancel();
+        }
+    }
+}
+
+/// ¿`url` está en la misma carpeta (o por debajo) que la página local `page`?
+fn inside_folder_of(page: &Url, url: &Url) -> bool {
+    let folder = &page.path()[..page.path().rfind('/').map_or(0, |i| i + 1)];
+    url.host_str() == page.host_str() && url.path().starts_with(folder)
+}
+
+fn without_fragment(url: &Url) -> String {
+    let mut url = url.clone();
+    url.set_fragment(None);
+    url.into()
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     // Proceso hijo de contenido: Servo nos relanza con este argumento.
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("--content-process") {
         if let Some(token) = raw.get(1) {
+            // Solo para las pruebas: anota qué puede hacer este proceso.
+            if std::env::var_os("MERCBAVE_SANDBOX_LOG").is_some() {
+                println!("{}", mercbave_sandbox::self_check());
+            }
             servo::run_content_process(token.clone());
         }
         return Ok(());
@@ -120,12 +159,29 @@ fn main() -> Result<(), Box<dyn Error>> {
     if saved.multiprocess || raw.iter().any(|a| a == "--multiproceso") {
         MULTIPROCESS.store(true, std::sync::atomic::Ordering::Relaxed);
     }
+    // El sandbox necesita que las páginas corran en procesos aparte.
+    std::env::remove_var(mercbave_sandbox::ENV_SID);
+    if cfg!(windows) && saved.sandbox && !raw.iter().any(|a| a == "--sin-sandbox") {
+        let start = std::time::Instant::now();
+        let prepared = mercbave_sandbox::prepare();
+        if std::env::var_os("MERCBAVE_SANDBOX_LOG").is_some() {
+            eprintln!("sandbox preparado en {:?}", start.elapsed());
+        }
+        let status = prepared.map(|sid| {
+            std::env::set_var(mercbave_sandbox::ENV_SID, sid);
+            MULTIPROCESS.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        if let Err(error) = &status {
+            eprintln!("mercbave: sin sandbox: {error}");
+        }
+        let _ = SANDBOX.set(status);
+    }
 
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .expect("failed to install crypto provider");
 
-    let mut args = std::env::args().skip(1).filter(|a| a != "--multiproceso");
+    let mut args = std::env::args().skip(1).filter(|a| a != "--multiproceso" && a != "--sin-sandbox");
     let start = match args.next() {
         Some(input) => Some(resolve_input(&input, &SearchEngine::DUCKDUCKGO).ok_or("empty address")?.url().clone()),
         None => None,
@@ -184,6 +240,8 @@ struct AppState {
     history: RefCell<History>,
     bookmarks: RefCell<Bookmarks>,
     me: RefCell<Weak<AppState>>,
+    /// Archivos locales que la persona abrió a mano; solo esos se pueden leer.
+    local_files: RefCell<std::collections::HashSet<String>>,
 }
 
 fn shown_url(url: &str) -> &str {
@@ -306,6 +364,7 @@ impl AppState {
              <h2>Apariencia</h2><div class=\"chips\">{}{}{}</div><div class=\"chips sws\">{swatches}</div>\
              <h2>Privacidad</h2><p class=\"lbl\">Bloquear rastreadores y anuncios</p><div class=\"chips\">{}</div>\
              <p class=\"lbl\">Subir http a https automáticamente</p><div class=\"chips\">{}</div>\
+             <p class=\"lbl\">Sandbox: las páginas se ejecutan sin acceso a tus archivos ni a la red (se aplica al reiniciar). Estado: {}</p><div class=\"chips\">{}</div>\
              <p class=\"lbl\">Aislar cada pestaña en su propio proceso (si una falla, no se cae todo; usa más memoria y abre algo más lento; se aplica al reiniciar)</p><div class=\"chips\">{}</div>\
              <h2>Datos</h2><div class=\"chips\"><a class=\"chip\" href=\"mercbave://clear/history\">Borrar historial</a><a class=\"chip\" href=\"mercbave://clear/bookmarks\">Borrar marcadores</a></div>",
             chip("search", "duckduckgo", "DuckDuckGo", &s.search),
@@ -315,6 +374,8 @@ impl AppState {
             chip("theme", "light", "Claro", &s.theme),
             onoff("blocker", s.blocker),
             onoff("https", s.https),
+            sandbox_status(),
+            onoff("sandbox", s.sandbox),
             onoff("multiprocess", s.multiprocess),
         );
         drop(s);
@@ -330,8 +391,10 @@ impl AppState {
             "<h1>MercBave</h1><p class=\"sub\">Versión {}</p>\
              <div class=\"row\"><b>Motor</b><i>Servo, bajo licencia MPL-2.0 (servo.org)</i></div>\
              <div class=\"row\"><b>Bloqueador</b><i>Propio, escrito en Rust</i></div>\
+             <div class=\"row\"><b>Sandbox</b><i>{}</i></div>\
              <div class=\"row\"><b>Datos</b><i>Se guardan solo en este equipo</i></div>",
-            env!("CARGO_PKG_VERSION")
+            env!("CARGO_PKG_VERSION"),
+            sandbox_status()
         );
         self.open_internal(self.internal_page("Acerca de MercBave", &body));
     }
@@ -619,6 +682,9 @@ impl AppState {
             Decision::UpgradeToHttps(u) if self.settings.borrow().https => u,
             _ => target,
         };
+        if target.scheme() == "file" {
+            self.local_files.borrow_mut().insert(without_fragment(&target));
+        }
         if let Some(wv) = self.active_webview() {
             self.user_nav.set(true);
             wv.load(target);
@@ -878,6 +944,20 @@ impl WebViewDelegate for AppState {
     }
 
     fn load_web_resource(&self, wv: WebView, load: WebResourceLoad) {
+        // El proceso principal lee el disco por las páginas: solo lo que la
+        // persona abrió, para que un proceso de contenido no pueda pedir otra cosa.
+        if load.request().url.scheme() == "file" {
+            let url = load.request().url.clone().into_url();
+            let allowed = {
+                let files = self.local_files.borrow();
+                files.contains(&without_fragment(&url))
+                    || wv.url().is_some_and(|page| files.contains(&without_fragment(&page)) && inside_folder_of(&page, &url))
+            };
+            if !allowed {
+                load.intercept(WebResourceResponse::new(url)).cancel();
+                return;
+            }
+        }
         if self.is_chrome(&wv) {
             return;
         }
@@ -974,7 +1054,9 @@ impl ApplicationHandler<WakerEvent> for App {
             history: RefCell::new(History::load(&data_dir().join("history.json")).unwrap_or_default()),
             bookmarks: RefCell::new(Bookmarks::load(&data_dir().join("bookmarks.json")).unwrap_or_default()),
             me: RefCell::new(Weak::new()),
+            local_files: RefCell::new(Default::default()),
         });
+        state.servo.set_delegate(Rc::new(NoLocalFiles));
         *state.me.borrow_mut() = Rc::downgrade(&state);
 
         let chrome = WebViewBuilder::new(&state.servo, state.chrome_ctx.clone())
@@ -989,6 +1071,9 @@ impl ApplicationHandler<WakerEvent> for App {
             Decision::UpgradeToHttps(s) if state.settings.borrow().https => s,
             _ => u,
         });
+        if let Some(url) = first.as_ref().filter(|u| u.scheme() == "file") {
+            state.local_files.borrow_mut().insert(without_fragment(url));
+        }
         state.open_tab(first);
         *self = App::Running(state);
     }
